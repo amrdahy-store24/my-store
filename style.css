@@ -381,3 +381,16 @@ html[data-theme=dark] .hb.pdh{color:#e8ecff}
 html[data-theme=dark] .price .was,html[data-theme=dark] .pdp .was{color:#c9d0ee}
 html[data-theme=dark] .was .n:after{background:#c9d0ee}
 html[data-theme=dark] .price .sv,html[data-theme=dark] .pdp .sv{background:#12382a;color:#6be3a0}
+
+.ord.tap{cursor:pointer;transition:.15s}.ord.tap:active{transform:scale(.99)}.ord.tap:hover{border-color:var(--brand)}
+.odm{position:fixed;inset:0;background:rgba(8,10,25,.55);z-index:9998;display:flex;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px)}
+.odc{background:var(--card);width:100%;max-width:560px;max-height:88vh;border-radius:24px 24px 0 0;display:flex;flex-direction:column;box-shadow:0 -10px 40px rgba(0,0,0,.3)}
+@media(min-width:700px){.odm{align-items:center}.odc{border-radius:24px}}
+.odh{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line)}.odh h3{margin:0;font-size:20px;font-weight:800;flex:1}
+.odx{border:0;background:var(--bg);color:var(--ink);width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
+.odb{overflow:auto;padding:6px 18px 20px}.od-s{font-weight:800;font-size:13px;color:var(--brand);margin:16px 0 6px}
+.od-r{display:flex;gap:12px;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--line)}.od-r>span{color:var(--mut);font-size:13px;flex:none;min-width:90px}.od-r>div{text-align:left;flex:1;font-weight:600;word-break:break-word;text-align:right}
+.od-r select{width:auto;margin:0;padding:6px 10px}.od-ph{display:flex;justify-content:space-between;align-items:center;gap:8px}.od-ph span{display:flex;gap:6px}
+.od-b{background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-size:12px;font-weight:800;color:var(--brand);text-decoration:none}
+.od-i{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line)}.od-i small{color:var(--mut)}.od-t{font-size:17px;font-weight:800;border-bottom:0;color:var(--brand)}
+html[data-theme=dark] .odx,html[data-theme=dark] .od-b{background:#10162f}

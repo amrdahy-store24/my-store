@@ -239,16 +239,29 @@ function cartView(f) {
   const total = cart.reduce((s, i) => s + (cPrice(products.find(x => x.id === i.id)) || 0) * i.qty, 0); const bad = cart.some(i => cPrice(products.find(x => x.id === i.id)) == null);
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">سلة المشتريات</h2><div class="cartwrap"><div class="panel">${rows}</div><div class="panel sum"><h2>ملخص الطلب</h2>
   <div class="ln"><span>عدد القطع</span><span>${cartCount()}</span></div><div class="ln"><span>المنتجات</span><span id="subt" data-v="${total}">${cm(total)}</span></div><div class="ln"><span>التوصيل</span><span id="shipv">اختار المحافظة</span></div><div class="ln big"><span>الإجمالي</span><span id="totv">${cm(total)}</span></div>
-  ${me ? `<div id="m"></div>${COUNTRY !== 'EG' && !regList().length ? '<p class="small" style="color:var(--bad,#c33)">الطلب لـ' + cnm(COUNTRY) + ' لسه مش متاح، كلّم حد على واتساب.</p>' : ''}${areaSel()}<label>العنوان</label><input id="addr" placeholder="المدينة، الشارع، رقم العمارة"><label>رقم التليفون</label><input id="ph" inputmode="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}"><div class="cod">${ic('cash', 18)} الدفع عند الاستلام</div>${bad ? `<p class="small" style="color:var(--bad,#c33)">فيه منتج في السلة مش متاح في ${cnm(COUNTRY)} حاليًا، احذفه عشان تكمل.</p>` : ''}<button class="btn wide" ${bad || (COUNTRY !== 'EG' && !regList().length) ? 'disabled' : ''} onclick="checkout()">تأكيد الطلب</button>`
+  ${me ? `${COUNTRY !== 'EG' && !regList().length ? '<p class="small" style="color:var(--bad,#c33)">الطلب لـ' + cnm(COUNTRY) + ' لسه مش متاح، كلّم حد على واتساب.</p>' : ''}${areaSel()}<label>الاسم بالكامل</label><input id="nm" autocomplete="name" placeholder="الاسم الأول واسم العيلة" value="${esc(lsg('o_nm'))}"><label>العنوان بالتفصيل</label><textarea id="addr" rows="2" autocomplete="street-address" placeholder="المدينة، الحي، الشارع، رقم العمارة والدور والشقة، وأقرب علامة مميزة" style="min-height:72px">${esc(lsg('o_ad'))}</textarea><label>رقم التليفون</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}" value="${esc(lsg('o_ph'))}"><label>رقم تليفون تاني <span class="small">(اختياري، عشان نوصلك لو الأول مردش)</span></label><input id="ph2" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}" value="${esc(lsg('o_ph2'))}"><div id="m"></div><div class="cod">${ic('cash', 18)} الدفع عند الاستلام</div>${bad ? `<p class="small" style="color:var(--bad,#c33)">فيه منتج في السلة مش متاح في ${cnm(COUNTRY)} حاليًا، احذفه عشان تكمل.</p>` : ''}<button class="btn wide" ${bad || (COUNTRY !== 'EG' && !regList().length) ? 'disabled' : ''} onclick="checkout()">تأكيد الطلب</button>`
        : '<p class="small">لازم تسجل دخول عشان تكمل الطلب.</p><button class="btn wide" onclick="go(\'login\')">دخول</button>'}</div></div>`;
   shipPick(($('#area') || {}).value || '');
 }
 function setQty(id, q) { q = parseInt(q, 10) || 0; const p = products.find(x => x.id === id);
   if (q > p.stock) { q = p.stock; flash = msg('الكمية المتاحة ' + p.stock + ' فقط'); }
   cart = q > 0 ? cart.map(i => i.id === id ? { ...i, qty: q } : i) : cart.filter(i => i.id !== id); saveCart(); go('cart'); }
+const lsg = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const ad = s => String(s || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+function phOk(v) { let x = ad(v).replace(/[\s\-().]/g, ''); if (COUNTRY === 'EG') { if (x.startsWith('+20')) x = '0' + x.slice(3); else if (x.startsWith('0020')) x = '0' + x.slice(4); else if (/^20\d{10}$/.test(x)) x = '0' + x.slice(2); else if (/^1[0125]\d{8}$/.test(x)) x = '0' + x; return /^01[0125]\d{8}$/.test(x) ? x : ''; } return /^\+?\d{8,15}$/.test(x) ? x : ''; }
+function fErr(id, t) { const el = $('#' + id); if (el) { el.style.borderColor = t ? 'var(--bad)' : ''; if (t) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } } $('#m').innerHTML = t ? msg(t) : ''; return !t; }
 async function checkout() {
-  try { await api('/api/orders', 'POST', { items: cart, country: COUNTRY, area: ($('#area') || {}).value, address: $('#addr').value, phone: $('#ph').value });
-    cart = []; saveCart(); flash = msg('تم تسجيل طلبك بنجاح ✓ هنتواصل معاك قريب', 'ok'); go('orders'); } catch (e) { $('#m').innerHTML = msg(e.message); }
+  const nm = $('#nm').value.trim().replace(/\s+/g, ' '), ad1 = $('#addr').value.trim(), p1 = phOk($('#ph').value), r2 = $('#ph2').value.trim(), p2 = r2 ? phOk(r2) : '';
+  ['nm', 'addr', 'ph', 'ph2'].forEach(k => { const e = $('#' + k); if (e) e.style.borderColor = ''; });
+  if (nm.split(' ').filter(w => w.length > 1).length < 2) return fErr('nm', 'اكتب اسمك بالكامل (الاسم الأول واسم العيلة)');
+  if (ad1.length < 10) return fErr('addr', 'اكتب العنوان بالتفصيل (الشارع، رقم العمارة، الدور والشقة)');
+  if (!p1) return fErr('ph', COUNTRY === 'EG' ? 'رقم التليفون لازم يكون رقم موبايل مصري صحيح، زي 01012345678' : 'رقم التليفون غير صحيح');
+  if (r2 && !p2) return fErr('ph2', 'رقم التليفون التاني مش صحيح، اتركه فاضي لو مش عايز تضيفه');
+  if (p2 && p2 === p1) return fErr('ph2', 'الرقم التاني نفس الرقم الأول، اكتب رقم مختلف أو سيبه فاضي');
+  const btn = document.querySelector('.sum .btn.wide'); if (btn) { if (btn.disabled) return; btn.disabled = true; }
+  try { await api('/api/orders', 'POST', { items: cart, country: COUNTRY, area: ($('#area') || {}).value, name: nm, address: ad1, phone: p1, phone2: p2 });
+    try { localStorage.setItem('o_nm', nm); localStorage.setItem('o_ad', ad1); localStorage.setItem('o_ph', p1); localStorage.setItem('o_ph2', p2); } catch {}
+    cart = []; saveCart(); flash = msg('تم تسجيل طلبك بنجاح ✓ هنتواصل معاك قريب', 'ok'); go('orders'); } catch (e) { $('#m').innerHTML = msg(e.message); if (btn) btn.disabled = false; }
 }
 async function loadCap() { const el = document.getElementById('cap'); if (!el) return; try { const c = await api('/api/captcha'); window.capTok = c.token; el.innerHTML = c.svg + '<button type="button" class="caprf" onclick="loadCap()" aria-label="تحديث">↻</button>'; const i = document.getElementById('cp'); if (i) i.value = ''; } catch (e) { el.textContent = 'تعذّر تحميل الكود، اضغط تحديث'; } }
 function authView(v, f) {
@@ -354,7 +367,7 @@ async function ordersView(f) {
 let editing = null, catSel = '';
 async function adminView(f, tab) {
   if (!me || me.role !== 'admin') return goR('login');
-  const { orders } = await api('/api/orders'); const { users } = await api('/api/users'); const e = editing || {}; catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
+  const { orders } = await api('/api/orders'); window.ORD = orders; const { users } = await api('/api/users'); const e = editing || {}; catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
   const revText = Object.entries(orders.filter(o => o.status !== 'ملغي').reduce((m, o) => { const k = o.sym || 'ج.م'; m[k] = (m[k] || 0) + Number(o.total); return m; }, {})).map(([k, v]) => money(v) + ' ' + k).join(' + ') || '0';
   const rev = orders.filter(o => o.status !== 'ملغي').reduce((s, o) => s + Number(o.total), 0);
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">لوحة التحكم</h2><div class="stats"><div class="stat"><span>المنتجات</span><b>${products.length}</b></div><div class="stat"><span>الطلبات</span><b>${orders.length}</b></div>
@@ -374,8 +387,8 @@ async function adminView(f, tab) {
   <div class="panel"><h2>العملاء المسجلين (${users.length})</h2>${users.map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.username)}</b>${x.resetAt ? ' <span class="st s2">طلب نسيان باسورد</span>' : ''}<div class="sm" dir="ltr" style="text-align:right">${esc(x.phone) || 'بدون رقم'} • ${x.createdAt ? new Date(x.createdAt).toLocaleDateString('en-GB') : '-'}</div><div id="rs${x.id}"></div></div>
   <div class="row"><button class="btn red" onclick="delUser(${x.id},'${esc(x.username)}')">حذف</button><button class="btn gray" onclick="resetUser(${x.id},'${esc(x.username)}','${esc(x.phone)}')">باسورد مؤقت</button></div></div>`).join('') || '<div class="empty">لسه مفيش عملاء.</div>'}</div>
   <div class="panel"><h2>إعلانات للعملاء (نافذة منبثقة للعملاء المسجلين فقط)</h2><div id="anm"></div><label>العنوان</label><input id="at" maxlength="80"><label>النص</label><textarea id="ax" rows="3" maxlength="600"></textarea><label>صورة (اختياري)</label><input type="file" id="anf" accept="image/*" onchange="annFile(this)"><div class="row" style="margin:8px 0"><button class="btn" onclick="annAdd()">＋ إضافة إعلان</button></div><div id="annl"></div></div>
-  <div class="panel"><h2>الطلبات (${orders.length})</h2>${orders.map(o => `<div class="ord"><div class="h"><b>#${o.id} • ${esc(o.username)}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div><div class="small">${money(o.total)} ج.م • ${esc(o.phone)} • ${esc(o.address)}</div><div>${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div>
-  <select onchange="setStatus(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="btn red" id="do${o.id}" style="${o.status === 'ملغي' ? '' : 'display:none'}" onclick="delOrder(${o.id})">مسح الطلب</button></div>`).join('') || '<div class="empty">مفيش طلبات.</div>'}</div></div></div>`;
+  <div class="panel"><h2>الطلبات (${orders.length})</h2>${orders.map(o => `<div class="ord tap" onclick="ordOpen(${o.id})"><div class="h"><b>#${o.id} • ${esc(o.name || o.username)}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div><div class="small">${money(o.total)} ج.م • ${esc(o.phone)}${o.phone2 ? ' / ' + esc(o.phone2) : ''} • ${esc(o.address)}</div><div>${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div>
+  <select onclick="event.stopPropagation()" onchange="setStatus(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="btn red" id="do${o.id}" style="${o.status === 'ملغي' ? '' : 'display:none'}" onclick="event.stopPropagation();delOrder(${o.id})">مسح الطلب</button></div>`).join('') || '<div class="empty">مفيش طلبات.</div>'}</div></div></div>`;
   drawGal(); drawSl(); annList();
 }
 let osl = [];
@@ -389,6 +402,22 @@ async function saveOffer() {
 }
 function editProd(id) { editing = products.find(p => p.id === id); go('admin'); scrollTo(0, 0); }
 async function delProd(id) { if (!confirm('متأكد إنك عايز تحذف المنتج؟')) return; try { await api('/api/products/' + id, 'DELETE'); flash = msg('اتحذف ✓', 'ok'); } catch (e) { flash = msg(e.message); } go('admin'); }
+function ordClose() { const m = $('#ordm'); if (m) m.remove(); document.body.style.overflow = ''; }
+function ordOpen(id) {
+  const o = (window.ORD || []).find(x => x.id === id); if (!o) return; ordClose(); const sy = o.sym || 'ج.م', wa = p => '2' + String(p).replace(/^0/, '');
+  const ph = p => `<div class="od-ph"><b dir="ltr">${esc(p)}</b><span><a class="od-b" href="tel:${esc(p)}">اتصال</a>${/^01[0125]\d{8}$/.test(p) ? `<a class="od-b" target="_blank" rel="noopener" href="https://wa.me/${wa(p)}">واتساب</a>` : ''}</span></div>`;
+  const sub = o.items.reduce((s, i) => s + i.price * i.qty, 0), row = (k, v) => `<div class="od-r"><span>${k}</span><div>${v}</div></div>`;
+  const m = document.createElement('div'); m.id = 'ordm'; m.className = 'odm'; m.onclick = e => { if (e.target === m) ordClose(); };
+  m.innerHTML = `<div class="odc" role="dialog" aria-modal="true"><div class="odh"><h3>طلب #${o.id}</h3><span class="st ${stc(o.status)}">${esc(o.status)}</span><button class="odx" onclick="ordClose()" aria-label="إغلاق">✕</button></div>
+  <div class="odb"><div class="od-s">بيانات العميل</div>${row('الاسم', esc(o.name || o.username))}${row('التليفون', ph(o.phone))}${o.phone2 ? row('التليفون التاني', ph(o.phone2)) : ''}${row('العنوان', esc(o.address))}${row('حساب العميل', esc(o.username))}
+  <div class="od-s">الطلب</div>${o.items.map(i => `<div class="od-i"><span>${esc(i.name)} <small>× ${i.qty}</small></span><b>${money(i.price * i.qty)} ${sy}</b></div>`).join('')}
+  <div class="od-i"><span>المنتجات</span><b>${money(sub)} ${sy}</b></div><div class="od-i"><span>الشحن${o.area ? ' (' + esc(o.area) + ')' : ''}</span><b>${money(o.shipping || 0)} ${sy}</b></div><div class="od-i od-t"><span>الإجمالي (كاش عند الاستلام)</span><b>${money(o.total)} ${sy}</b></div>
+  <div class="od-s">التفاصيل</div>${row('التاريخ', new Date(o.date).toLocaleString('ar-EG'))}${row('الحالة', `<select onchange="setStatus(${o.id},this.value);ordStat(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`)}</div></div>`;
+  document.body.appendChild(m); document.body.style.overflow = 'hidden';
+}
+function ordStat(id, s) { const o = (window.ORD || []).find(x => x.id === id); if (o) o.status = s; const m = $('#ordm .odh .st'); if (m) { m.textContent = s; m.className = 'st ' + stc(s); } ordUpd(id, s); }
+function ordUpd(id, s) { const c = [...document.querySelectorAll('.ord.tap')].find(x => x.getAttribute('onclick') === `ordOpen(${id})`); if (c) { const st = c.querySelector('.st'); if (st) { st.textContent = s; st.className = 'st ' + stc(s); } const sel = c.querySelector('select'); if (sel) sel.value = s; } }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') ordClose(); });
 async function setStatus(id, s) { try { await api(`/api/orders/${id}/status`, 'PUT', { status: s }); const b = $('#do' + id); if (b) b.style.display = s === 'ملغي' ? '' : 'none'; } catch (e) { alert(e.message); } }
 function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
 function openCat(top) {

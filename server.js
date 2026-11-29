@@ -476,10 +476,13 @@ async function api(req, res, url) {
       items.push({ id: pr.id, name: pr.name, price: up, qty: q });
     }
     let sh; if (country === 'EG') { sh = shipFor(String(b.area || '')); if (!sh) throw new Err(400, 'اختار المحافظة / المنطقة'); } else { const rl = cShip(country); if (rl == null) throw new Err(400, 'الطلب لـ' + COUNTRIES[country].ar + ' لسه مش متاح (مناطق الشحن هتتحدد قريب). كلّم حد على واتساب.'); const r = rl.find(x => x.n === String(b.area || '')); if (!r) throw new Err(400, 'اختار المنطقة'); sh = { area: COUNTRIES[country].ar + ' - ' + r.n, fee: r.fee }; }
-    const address = String(b.address || '').trim(); if (address.length < 5) throw new Err(400, 'اكتب العنوان');
-    const phone = String(b.phone || '').trim(); if (!/^[0-9+ ]{8,15}$/.test(phone)) throw new Err(400, 'رقم التليفون غير صحيح');
+    const name = String(b.name || '').trim().replace(/\s+/g, ' ').slice(0, 80); if (name.split(' ').filter(w => w.length > 1).length < 2) throw new Err(400, 'اكتب اسمك بالكامل (الاسم الأول واسم العيلة)');
+    const address = String(b.address || '').trim().slice(0, 300); if (address.length < 10) throw new Err(400, 'اكتب العنوان بالتفصيل (الشارع، رقم العمارة، الدور والشقة)');
+    const okPh = v => { const x = normPhone(v); return country === 'EG' ? (/^01[0125]\d{8}$/.test(x) ? x : '') : (/^\+?\d{8,15}$/.test(String(v).replace(/[\s\-()]/g, '')) ? String(v).replace(/[\s\-()]/g, '') : ''); };
+    const phone = okPh(b.phone); if (!phone) throw new Err(400, country === 'EG' ? 'رقم التليفون لازم يكون رقم موبايل مصري صحيح، زي 01012345678' : 'رقم التليفون غير صحيح');
+    let phone2 = ''; if (String(b.phone2 || '').trim()) { phone2 = okPh(b.phone2); if (!phone2) throw new Err(400, 'رقم التليفون التاني مش صحيح'); if (phone2 === phone) throw new Err(400, 'الرقم التاني نفس الرقم الأول'); }
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
-    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, address: sh.area + '، ' + address, phone, status: 'جديد', date: new Date().toISOString() };
+    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString() };
     db.orders.push(order); save(db); return send(res, 201, { order });
   }
   if (m === 'GET' && p === '/api/orders') { need(u); return send(res, 200, { orders: (u.role === 'admin' ? db.orders : db.orders.filter(o => o.userId === u.id)).slice().reverse() }); }
