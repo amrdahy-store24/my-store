@@ -85,7 +85,7 @@ function applyDrafts() {
   els.sort((a, b) => (/^(checkbox|radio)$/.test(b[1].type) || b[1].tagName === 'SELECT' ? 1 : 0) - (/^(checkbox|radio)$/.test(a[1].type) || a[1].tagName === 'SELECT' ? 1 : 0));
   for (const [k, el] of els) { const d = drafts[k]; if ('c' in d) { if (el.checked !== d.c) { el.checked = d.c; el.dispatchEvent(new Event('change', { bubbles: true })); } } else if (el.value !== d.v) { el.value = d.v; el.dispatchEvent(new Event('input', { bubbles: true })); } }
 }
-async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} try { cardsStart(); if (view === 'prod') glStart(); else clearInterval(glT); } catch {} return r; }
+async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} try { cardsStart(); clearInterval(glT); } catch {} return r; }
 let scT; addEventListener('scroll', () => { clearTimeout(scT); scT = setTimeout(saveState, 250); }, { passive: true }); addEventListener('pagehide', saveState);
 const OVL = '#menu,#catsheet,.odm,.lb,#pksh,#pkpromo,#ordm,#cxm,#vism,.pksh';
 let liveRev = null, liveBusy = false, livePend = false, sigs = {};
