@@ -40,7 +40,7 @@ function renderMenu() {
   const row = (ico, t, oc, sub = '') => `<button class="mi" onclick="${oc}"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const link = (ico, t, href, sub = '') => `<a class="mi" href="${href}" target="_blank" rel="noopener"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small dir="ltr">${sub}</small>` : ''}</span></a>`;
   const cl = cats();
-  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
+  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${me.role === 'customer' ? row('gear', 'إعدادات الحماية', "menuGo('settings')") : ''}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
     : `<p class="mhint">سجّل الدخول أو أنشئ حساب</p>${row('user', 'دخول', "menuGo('login')")}${row('plus', 'حساب جديد', "menuGo('register')")}`;
   const el = document.createElement('div'); el.id = 'menu';
   el.innerHTML = `<div class="mov" onclick="closeMenu()"></div><aside class="msh" role="dialog" aria-label="القائمة"><div class="mh">${WM()}<button class="mx" onclick="closeMenu()" aria-label="إغلاق">✕</button></div>
@@ -72,7 +72,8 @@ async function go(v, arg, quiet) {
   if (v === 'cart') return cartView(f);
   if (v === 'login' || v === 'register') return authView(v, f);
   if (v === 'forgot') return forgotView(f);
-  if (v === 'orders') return ordersView(f).then(pkPanel);
+  if (v === 'orders') return ordersView(f);
+  if (v === 'settings') return settingsView(f).then(pkPanel);
   if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(pkPanel);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
@@ -202,12 +203,11 @@ async function checkout() {
 }
 async function loadCap() { const el = document.getElementById('cap'); if (!el) return; try { const c = await api('/api/captcha'); window.capTok = c.token; el.innerHTML = c.svg + '<button type="button" class="caprf" onclick="loadCap()" aria-label="تحديث">↻</button>'; const i = document.getElementById('cp'); if (i) i.value = ''; } catch (e) { el.textContent = 'تعذّر تحميل الكود، اضغط تحديث'; } }
 function authView(v, f) {
-  const reg = v === 'register'; if (!reg) setTimeout(() => pkAvail().then(ok => { const b = $('#pkb'); if (b && ok) b.style.display = ''; }), 0);
+  const reg = v === 'register';
   $('#app').innerHTML = `<div class="panel narrow"><div class="ai">${WM('big')}</div><h2>${reg ? 'إنشاء حساب جديد' : 'أهلاً بيك تاني'}</h2><p class="small" style="margin-top:-8px">${reg ? 'سجّل في ثواني وابدأ اطلب' : 'سجّل دخولك عشان تكمل طلباتك'}</p>${f}<div id="m"></div><label>${reg ? 'اسم المستخدم' : 'اسم المستخدم أو رقم الموبايل'}</label><input id="u" autocomplete="username" autocapitalize="none">
   ${reg ? `<label>الدولة</label><select id="cn" onchange="regCountry(this.value)">${cOpts(COUNTRY)}</select><label>رقم الموبايل</label><input id="ph" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}">` : ''}<label>الباسورد</label><input id="p" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"><div id="capw" ${reg ? '' : 'style="display:none"'}><label>كود التحقق (عشان نتأكد إنك مش روبوت)</label><div class="cap" id="cap"></div><input id="cp" onkeydown="if(event.key==='Enter')auth(\'${v}\')" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="اكتب الحروف اللي في الصورة" dir="ltr" style="text-align:center;letter-spacing:3px"></div>
   ${reg ? '' : '<label class="rmb"><input type="checkbox" id="rm"><span>تذكرني</span></label>'}
-  ${reg ? '' : '<button class="btn wide ghost" id="pkb" style="display:none;margin-bottom:8px" onclick="pkLogin()">الدخول بالـ Passkey (بصمة أو PIN الجهاز، من غير كود تحقق)</button>'}
-  ${reg ? '' : '<div class="alt" id="enw" style="display:none;margin-bottom:8px"><a onclick="pkEnroll()" style="font-weight:800">تسجيل الجهاز ده (PIN الكمبيوتر أو بصمة أو موبايلك بـ QR)</a></div>'}
+  ${reg ? '' : '<div class="alt" id="enw" style="display:none;margin-bottom:8px"><a onclick="pkEnroll()" style="font-weight:800">تسجيل الجهاز ده كجهاز الأدمن (PIN الكمبيوتر أو بصمة أو موبايلك بـ QR)</a></div>'}
   <button class="btn wide" onclick="auth('${v}')">${reg ? 'إنشاء الحساب' : 'دخول'}</button>
   ${reg ? '' : '<div class="alt" style="margin-top:10px"><a onclick="go(\'forgot\')">نسيت الباسورد؟</a></div>'}
   <div class="alt">${reg ? 'عندك حساب؟ <a onclick="go(\'login\')">سجّل دخول</a>' : 'مش عندك حساب؟ <a onclick="go(\'register\')">أنشئ حساب</a>'}</div></div>`;
@@ -215,16 +215,23 @@ function authView(v, f) {
 }
 const pkB = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), pkU = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '==='.slice((s.length + 3) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer; };
 const pkAvail = async () => { try { return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create); } catch { return false; } };
+let promoPk = false;
 async function afterLogin(user) {
   me = user; if (me.country && CNT[me.country]) { COUNTRY = me.country; try { localStorage.setItem('country', me.country); } catch {} } CH.hist = []; await loadData().catch(() => {}); flash = msg('أهلاً ' + me.username, 'ok'); const a = after; after = null; if (a && me.role !== 'admin') go(a.v, a.a); else go(me.role === 'admin' ? 'admin' : 'shop');
+  if (me.role === 'customer') { if (promoPk) { promoPk = false; setTimeout(pkPromo, 600); } else setTimeout(showAnn, 900); }
 }
-async function pkLogin() {
+async function pk2fa(pt) {
+  const m = $('#m');
   try {
-    const o = await api('/api/passkey/login/options', 'POST', {}), pk = o.publicKey; pk.challenge = pkU(pk.challenge);
+    if (m) m.innerHTML = msg('كمّل التحقق: اختار بصمة أو PIN الجهاز من نافذة المتصفح', 'ok');
+    const o = await api('/api/passkey/2fa/options', 'POST', { pt }), pk = o.publicKey; pk.challenge = pkU(pk.challenge); pk.allowCredentials = (pk.allowCredentials || []).map(x => ({ ...x, id: pkU(x.id) }));
     const c = await navigator.credentials.get({ publicKey: pk });
-    const r = await api('/api/passkey/login/verify', 'POST', { cid: o.cid, credential: { id: c.id, response: { clientDataJSON: pkB(c.response.clientDataJSON), authenticatorData: pkB(c.response.authenticatorData), signature: pkB(c.response.signature) } } });
-    await afterLogin(r.user);
-  } catch (e) { const m = $('#m'); if (m) m.innerHTML = msg(e && e.name === 'NotAllowedError' ? 'اتلغت العملية أو مفيش بصمة متسجلة على الجهاز ده. سجّل دخول عادي وفعّل البصمة من حسابك.' : (e.message || 'حصل خطأ')); }
+    const r = await api('/api/passkey/2fa/verify', 'POST', { pt, cid: o.cid, credential: { id: c.id, response: { clientDataJSON: pkB(c.response.clientDataJSON), authenticatorData: pkB(c.response.authenticatorData), signature: pkB(c.response.signature) } } });
+    window.pkPending = null; await afterLogin(r.user);
+  } catch (e) {
+    const w = $('#pkretry'); if (w) w.style.display = '';
+    if (m) m.innerHTML = msg(e && e.name === 'NotAllowedError' ? 'اتلغت خطوة البصمة أو الجهاز ده مش متسجل. دوس «جرّب تاني» أو اختار جهاز تاني.' : (e.message || 'حصل خطأ'));
+  }
 }
 async function pkAdd() {
   try {
@@ -254,16 +261,16 @@ async function pkEnroll() {
 }
 async function pkDel(id) { if (!confirm('تحذف البصمة دي؟')) return; try { await api('/api/passkey/delete', 'POST', { id }); go(view); } catch (e) { const m = $('#pkm'); if (m) m.innerHTML = msg(e.message); } }
 async function pkPanel() {
-  if (!me || !(await pkAvail())) return; const app = $('#app'); if (!app || !['orders', 'admin'].includes(view)) return;
+  if (!me || !(await pkAvail())) return; const app = $('#app'); if (!app || !['settings', 'admin'].includes(view)) return;
   let r; try { r = await api('/api/passkeys'); } catch { return; }
   const d = document.createElement('div'); d.className = 'panel'; d.id = 'pkpanel';
-  d.innerHTML = `<h2>الدخول بـ Passkey</h2><div id="pkm"></div><p class="small">${me.role === 'admin' ? 'كل جهاز بيسجّل بصمته لوحده، وتقدر تسجّل لحد ١٠ أجهزة (موبايلك، موبايل أخوك، الكمبيوتر). عشان تضيف جهاز جديد: افتح المتجر على الجهاز ده، اضغط «دخول»، اكتب يوزر وباسورد الأدمن وكود التحقق، وبعدها اضغط «تسجيل الجهاز ده» واختار PIN الجهاز أو البصمة أو موبايلك. أول ما فيه بصمة متسجلة، دخول الأدمن بيبقى بالبصمة بس.' : 'فعّل الـ Passkey (بصمة أو PIN أو قفل الشاشة) عشان تدخل بسرعة من غير باسورد وكود تحقق.'}</p><p class="small">الأجهزة المسجلة: <b>${r.keys.length}</b>${r.keys.length >= 10 ? ' (وصلت للحد الأقصى، امسح جهاز مش مستخدم)' : ''}</p>` +
+  d.innerHTML = `<h2>${me.role === 'admin' ? 'حماية الأدمن بالـ Passkey' : 'التحقق بخطوة واحدة (Passkey)'}</h2><div id="pkm"></div><p class="small">${me.role === 'admin' ? 'كل جهاز بيسجّل بصمته لوحده، وتقدر تسجّل لحد ١٠ أجهزة (موبايلك، موبايل أخوك، الكمبيوتر). عشان تضيف جهاز جديد: افتح المتجر على الجهاز ده، اضغط «دخول»، اكتب يوزر وباسورد الأدمن وكود التحقق، وبعدها اضغط «تسجيل الجهاز ده» واختار PIN الجهاز أو البصمة أو موبايلك. أول ما فيه بصمة متسجلة، دخول الأدمن بيبقى بالبصمة بس.' : 'فعّل التحقق بخطوة واحدة: بعد ما تكتب الباسورد هيطلب منك بصمتك أو PIN الجهاز. كده محدش يقدر يدخل حسابك حتى لو عرف الباسورد.'}</p><p class="small">الأجهزة المسجلة: <b>${r.keys.length}</b>${r.keys.length >= 10 ? ' (وصلت للحد الأقصى، امسح جهاز مش مستخدم)' : ''}</p>` +
     r.keys.map(k => `<div class="pkr"><div><b>${esc(k.name)}</b><div class="sm">${new Date(k.createdAt).toLocaleDateString('ar-EG')}</div></div><button class="rm" onclick="pkDel('${esc(k.id)}')">حذف</button></div>`).join('') +
     `<label>اسم الجهاز</label><input id="pkn" maxlength="40" placeholder="مثلاً: موبايلي"><div class="row"><button class="btn" onclick="pkAdd()">تفعيل Passkey على الجهاز ده</button></div>`;
   app.appendChild(d);
 }
 async function auth(v) {
-  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} await afterLogin(r.user); }
+  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} if (r.step === 'passkey') { window.pkPending = r.pt; window.pkTicket = r.ticket || ''; const en = $('#enw'); if (en && r.admin && r.ticket) en.style.display = ''; const rt = $('#pkretry'); if (!rt) { const d = document.createElement('div'); d.className = 'alt'; d.id = 'pkretry'; d.style.display = 'none'; d.innerHTML = '<a onclick="pk2fa(window.pkPending)" style="font-weight:800">جرّب خطوة البصمة تاني</a>'; $('#m').after(d); } if (v === 'register') promoPk = true; return pk2fa(r.pt); } if (v === 'register') promoPk = true; await afterLogin(r.user); }
   catch (e) { $('#m').innerHTML = msg(e.message); const w = $('#capw'); if (e.capReq && w) w.style.display = ''; const en = $('#enw'); if (e.pkOnly && en) { window.pkTicket = e.pkTicket || ''; en.style.display = ''; } if (v === 'register' || (w && w.style.display !== 'none')) loadCap(); }
 }
 function forgotView(f) {
@@ -317,9 +324,10 @@ async function adminView(f, tab) {
   <div class="row"><button class="btn gray" onclick="editProd(${p.id})">تعديل</button><button class="btn red" onclick="delProd(${p.id})">حذف</button></div></div>`).join('') || '<div class="empty">لسه مفيش منتجات.</div>'}</div>
   <div class="panel"><h2>العملاء المسجلين (${users.length})</h2>${users.map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.username)}</b>${x.resetAt ? ' <span class="st s2">طلب نسيان باسورد</span>' : ''}<div class="sm" dir="ltr" style="text-align:right">${esc(x.phone) || 'بدون رقم'} • ${x.createdAt ? new Date(x.createdAt).toLocaleDateString('en-GB') : '-'}</div><div id="rs${x.id}"></div></div>
   <div class="row"><button class="btn red" onclick="delUser(${x.id},'${esc(x.username)}')">حذف</button><button class="btn gray" onclick="resetUser(${x.id},'${esc(x.username)}','${esc(x.phone)}')">باسورد مؤقت</button></div></div>`).join('') || '<div class="empty">لسه مفيش عملاء.</div>'}</div>
+  <div class="panel"><h2>إعلانات للعملاء (نافذة منبثقة للعملاء المسجلين فقط)</h2><div id="anm"></div><label>العنوان</label><input id="at" maxlength="80"><label>النص</label><textarea id="ax" rows="3" maxlength="600"></textarea><label>صورة (اختياري)</label><input type="file" id="anf" accept="image/*" onchange="annFile(this)"><div class="row" style="margin:8px 0"><button class="btn" onclick="annAdd()">＋ إضافة إعلان</button></div><div id="annl"></div></div>
   <div class="panel"><h2>الطلبات (${orders.length})</h2>${orders.map(o => `<div class="ord"><div class="h"><b>#${o.id} • ${esc(o.username)}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div><div class="small">${money(o.total)} ج.م • ${esc(o.phone)} • ${esc(o.address)}</div><div>${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div>
   <select onchange="setStatus(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="btn red" id="do${o.id}" style="${o.status === 'ملغي' ? '' : 'display:none'}" onclick="delOrder(${o.id})">مسح الطلب</button></div>`).join('') || '<div class="empty">مفيش طلبات.</div>'}</div></div></div>`;
-  drawGal(); drawSl();
+  drawGal(); drawSl(); annList();
 }
 let osl = [];
 function drawSl() { const g = document.getElementById('osl'); if (!g) return; g.innerHTML = osl.length ? osl.map((x, i) => `<div class="osr"><div class="osn">شريحة ${i + 1}</div><textarea rows="2" placeholder="نص العرض" oninput="osl[${i}].text=this.value">${esc(x.text)}</textarea><div class="osi">${x.image ? `<div class="gt cv"><img src="${esc(x.image)}" alt=""></div>` : ''}<input type="file" id="osf${i}" accept="image/*" style="display:none" onchange="slImg(${i},this)"><button type="button" class="btn gray" onclick="$('#osf${i}').click()">${x.image ? 'تغيير الصورة' : '＋ صورة'}</button>${x.image ? `<button type="button" class="btn gray" onclick="osl[${i}].image='';drawSl()">شيل الصورة</button>` : ''}<button type="button" class="btn red" onclick="osl.splice(${i},1);drawSl()">حذف الشريحة</button></div></div>`).join('') : '<p class="small">مفيش شرائح عروض. اضغط إضافة شريحة.</p>'; }
@@ -377,7 +385,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); go('shop'); })();
+(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); go('shop'); if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;
@@ -484,3 +492,38 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
   function scan() { document.querySelectorAll('input[type=password]').forEach(wrap); }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true }); scan();
 })();
+
+function settingsView(f) {
+  if (!me) return go('login');
+  if (me.role !== 'customer') return go('admin');
+  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">إعدادات الحماية</h2><div id="m"></div>`;
+  return Promise.resolve();
+}
+function pkPromo() {
+  if (!me || me.role !== 'customer' || document.getElementById('pkpromo')) return;
+  try { if (localStorage.getItem('pkNo_' + me.id)) return; } catch {}
+  const o = document.createElement('div'); o.id = 'pkpromo'; o.className = 'lb pop';
+  o.innerHTML = `<div class="popc" role="dialog" aria-label="حماية الحساب"><button class="popx" aria-label="إغلاق">✕</button><div class="popi">${ic('lock', 30)}</div><h3>أمّن حسابك بخطوة واحدة</h3><p>فعّل الـ Passkey: تدخل حسابك بعد الباسورد ببصمتك أو PIN جهازك. بياخد ثواني.</p><button class="btn wide" id="pkgo">فعّل الآن</button><button class="btn wide gray" id="pklater" style="margin-top:8px">مش دلوقتي</button><div class="alt"><a id="pkno">مش عايز الخاصية دي</a></div></div>`;
+  const close = () => { o.remove(); setTimeout(showAnn, 300); };
+  o.querySelector('.popx').onclick = close; o.querySelector('#pklater').onclick = close;
+  o.querySelector('#pkno').onclick = () => { try { localStorage.setItem('pkNo_' + me.id, '1'); } catch {} close(); };
+  o.querySelector('#pkgo').onclick = () => { o.remove(); go('settings'); };
+  document.body.appendChild(o);
+}
+async function showAnn() {
+  if (!me || me.role !== 'customer' || document.querySelector('.pop')) return;
+  let r; try { r = await api('/api/announcements'); } catch { return; }
+  let seen = []; try { seen = JSON.parse(localStorage.getItem('ann_' + me.id) || '[]'); } catch {}
+  const it = (r.items || []).filter(x => x.on && !seen.includes(x.id))[0]; if (!it) return;
+  const o = document.createElement('div'); o.className = 'lb pop';
+  o.innerHTML = `<div class="popc" role="dialog" aria-label="إعلان"><button class="popx" aria-label="إغلاق">✕</button>${it.image ? `<img class="popimg" src="${esc(it.image)}" alt="">` : ''}${it.title ? `<h3>${esc(it.title)}</h3>` : ''}${it.text ? `<p>${esc(it.text).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
+  const close = () => { o.remove(); seen.push(it.id); try { localStorage.setItem('ann_' + me.id, JSON.stringify(seen.slice(-50))); } catch {} setTimeout(showAnn, 300); };
+  o.querySelector('.popx').onclick = close; o.onclick = e => { if (e.target === o) close(); };
+  document.body.appendChild(o);
+}
+let annImg = '';
+async function annList() { const b = $('#annl'); if (!b) return; let r; try { r = await api('/api/announcements'); } catch { return; } b.innerHTML = (r.items || []).map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.title || x.text.slice(0, 30) || 'إعلان بصورة')}</b><div class="sm">${x.on ? 'ظاهر للعملاء' : 'متوقف'}${x.image ? ' • بصورة' : ''}</div></div><div class="row"><button class="btn gray" onclick="annToggle(${x.id},${!x.on})">${x.on ? 'إيقاف' : 'تشغيل'}</button><button class="btn red" onclick="annDel(${x.id})">حذف</button></div></div>`).join('') || '<div class="empty">مفيش إعلانات.</div>'; }
+async function annAdd() { try { await api('/api/announcements', 'POST', { title: $('#at').value, text: $('#ax').value, image: annImg }); annImg = ''; $('#at').value = ''; $('#ax').value = ''; $('#anf').value = ''; $('#anm').innerHTML = msg('اتضاف الإعلان ✓ وبيظهر للعملاء المسجلين بس', 'ok'); annList(); } catch (e) { $('#anm').innerHTML = msg(e.message); } }
+async function annToggle(id, on) { try { await api('/api/announcements/' + id, 'PUT', { on }); annList(); } catch (e) { alert(e.message); } }
+async function annDel(id) { if (!confirm('تحذف الإعلان؟')) return; try { await api('/api/announcements/' + id, 'DELETE'); annList(); } catch (e) { alert(e.message); } }
+async function annFile(inp) { const f = inp.files[0]; if (!f) return; try { annImg = await readFile(f, 900); $('#anm').innerHTML = msg('الصورة جاهزة، دوس إضافة', 'ok'); } catch { alert('صورة غير صالحة'); } }

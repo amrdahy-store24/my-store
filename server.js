@@ -71,6 +71,7 @@ function imgUrl(p, i, src) {
   if (!h || h.len !== src.length || h.head !== src.slice(-40)) { h = { len: src.length, head: src.slice(-40), v: crypto.createHash('md5').update(src).digest('hex').slice(0, 10) }; imgHash.set(k, h); }
   return '/img/' + p.id + '/' + i + '?v=' + h.v;
 }
+function pubAnn(x) { return { id: x.id, title: x.title, text: x.text, on: x.on, createdAt: x.createdAt, image: x.image && x.image.startsWith('data:') ? '/img/ann/' + x.id + '?v=' + crypto.createHash('md5').update(x.image).digest('hex').slice(0, 8) : (x.image || '') }; }
 function resolveImgs(prod, old) {
   prod.images = prod.images.map(x => { const m = /^\/img\/(\d+)(?:\/(\d+))?/.exec(x); if (!m) return x; if (!old || String(old.id) !== m[1]) return ''; return galleryOf(old)[+(m[2] || 0)] || ''; }).filter(Boolean);
   prod.image = prod.images[0] || ''; return prod;
@@ -254,13 +255,18 @@ async function api(req, res, url) {
     if (!ok.length) { addFail(ak); addFail(ik); const er = new Err(401, 'اليوزر أو الباسورد غلط'); if (failCount(ak) >= 3 || failCount(ik) >= 5) er.captchaRequired = true; throw er; }
     fails.delete(ak);
     if (ok.length > 1) throw new Err(409, 'في أكتر من حساب بنفس الاسم والباسورد، سجّل دخول برقم الموبايل بدل الاسم');
-    if (ok[0].role === 'admin' && (ok[0].passkeys || []).length && !pkOff()) { for (const [k, v] of enrollTk) if (v.exp < Date.now()) enrollTk.delete(k); const tk = crypto.randomBytes(24).toString('hex'); enrollTk.set(tk, { userId: ok[0].id, exp: Date.now() + 600000 }); throw new Err(403, 'الجهاز ده لسه مش متسجّل. اضغط «تسجيل الجهاز ده» تحت واختار PIN الجهاز أو البصمة أو موبايلك.', { passkeyOnly: true, ticket: tk }); }
+    if ((ok[0].passkeys || []).length && !pkOff()) {
+      const now = Date.now(); for (const [k, v] of pend2) if (v.exp < now) pend2.delete(k); for (const [k, v] of enrollTk) if (v.exp < now) enrollTk.delete(k);
+      const pt = crypto.randomBytes(24).toString('hex'); pend2.set(pt, { userId: ok[0].id, exp: now + 600000 });
+      let ticket = ''; if (ok[0].role === 'admin') { ticket = crypto.randomBytes(24).toString('hex'); enrollTk.set(ticket, { userId: ok[0].id, exp: now + 600000 }); }
+      return send(res, 200, { step: 'passkey', pt, ticket, admin: ok[0].role === 'admin' });
+    }
     return login(res, ok[0]);
   }
   if (m === 'GET' && p === '/api/passkeys') { need(u); return send(res, 200, { keys: (u.passkeys || []).map(k => ({ id: k.id, name: k.name, createdAt: k.createdAt })), adminOnly: u.role === 'admin' && !pkOff() }); }
   if (m === 'POST' && p === '/api/passkey/register/options') {
     const b = await body(req);
-    if (!u && b.ticket) { const e2 = enrollTk.get(String(b.ticket)); if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت صلاحية الإضافة، سجّل دخول تاني'); const u2 = db.users.find(x => x.id === e2.userId); if (!u2) throw new Err(400, 'حساب غير صالح'); return send(res, 200, { ticket: String(b.ticket), ...pkRegOptions(u2, req) }); }
+    if (!u && b.ticket) { const e2 = enrollTk.get(String(b.ticket)); if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت صلاحية الإضافة، سجّل دخول تاني'); const u2 = db.users.find(x => x.id === e2.userId); if (!u2 || u2.role !== 'admin') throw new Err(400, 'حساب غير صالح'); return send(res, 200, { ticket: String(b.ticket), ...pkRegOptions(u2, req) }); }
     need(u); return send(res, 200, pkRegOptions(u, req));
   }
   if (m === 'POST' && p === '/api/passkey/register/verify') {
@@ -268,7 +274,7 @@ async function api(req, res, url) {
     if (!u && b.ticket) {
       const tk = String(b.ticket), e2 = enrollTk.get(tk);
       if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت صلاحية الإضافة، سجّل دخول تاني');
-      const u2 = db.users.find(x => x.id === e2.userId); if (!u2) throw new Err(400, 'حساب غير صالح');
+      const u2 = db.users.find(x => x.id === e2.userId); if (!u2 || u2.role !== 'admin') throw new Err(400, 'حساب غير صالح');
       pkRegFinish(u2, b, req); enrollTk.delete(tk);
       return login(res, u2);
     }
@@ -279,21 +285,50 @@ async function api(req, res, url) {
     need(u); const b = await body(req), n = (u.passkeys || []).length; u.passkeys = (u.passkeys || []).filter(k => k.id !== String(b.id || ''));
     if (u.passkeys.length === n) throw new Err(404, 'مش موجود'); save(db); return send(res, 200, { ok: true });
   }
-  if (m === 'POST' && p === '/api/passkey/login/options') {
-    const rp = pkRp(req), c = pkNew('get', 0); return send(res, 200, { cid: c.id, publicKey: { challenge: c.challenge, rpId: rp.rpId, timeout: 60000, userVerification: 'required', allowCredentials: [] } });
-  }
-  if (m === 'POST' && p === '/api/passkey/login/verify') {
+  if (m === 'POST' && p === '/api/passkey/2fa/options') {
     const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); pkLimit(ip);
-    const b = await body(req), rp = pkRp(req), c = pkTake(b.cid, 'get'), cr = b.credential || {}, r = cr.response || {};
-    const user = db.users.find(x => (x.passkeys || []).some(k => k.id === String(cr.id || ''))), k = user && user.passkeys.find(z => z.id === String(cr.id || ''));
-    if (!user || !k) throw new Err(401, 'البصمة دي مش متسجلة. سجّل دخول عادي وفعّلها من حسابك.');
+    const b = await body(req), e2 = pend2.get(String(b.pt || '')); if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت المحاولة، سجّل دخول تاني');
+    const user = db.users.find(x => x.id === e2.userId); if (!user || !(user.passkeys || []).length) throw new Err(400, 'حساب غير صالح');
+    const rp = pkRp(req), c = pkNew('get', user.id);
+    return send(res, 200, { cid: c.id, publicKey: { challenge: c.challenge, rpId: rp.rpId, timeout: 60000, userVerification: 'required', allowCredentials: user.passkeys.map(k => ({ type: 'public-key', id: k.id })) } });
+  }
+  if (m === 'POST' && p === '/api/passkey/2fa/verify') {
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); pkLimit(ip);
+    const b = await body(req), pt = String(b.pt || ''), e2 = pend2.get(pt); if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت المحاولة، سجّل دخول تاني');
+    const rp = pkRp(req), c = pkTake(b.cid, 'get'), cr = b.credential || {}, r = cr.response || {};
+    const user = db.users.find(x => x.id === e2.userId);
+    // the challenge, the pending password login and the credential must all belong to the SAME user
+    if (!user || c.userId !== user.id) throw new Err(401, 'التحقق فشل');
+    const k = (user.passkeys || []).find(z => z.id === String(cr.id || '')); if (!k) throw new Err(401, 'البصمة دي مش بتاعة الحساب ده');
     const hash = pkClient(r.clientDataJSON, 'webauthn.get', c, rp), ad = unb64u(r.authenticatorData);
     if (ad.length < 37 || !ad.subarray(0, 32).equals(crypto.createHash('sha256').update(rp.rpId).digest())) throw new Err(401, 'التحقق فشل');
     if (!(ad[32] & 1) || !(ad[32] & 4)) throw new Err(401, 'لازم تأكد بالبصمة أو قفل الجهاز');
     const okSig = crypto.verify('sha256', Buffer.concat([ad, hash]), crypto.createPublicKey({ key: Buffer.from(k.pub, 'base64'), format: 'der', type: 'spki' }), unb64u(r.signature));
     if (!okSig) throw new Err(401, 'التحقق فشل');
     const cnt = ad.readUInt32BE(33); if ((cnt || k.counter) && cnt <= k.counter) throw new Err(401, 'التحقق فشل'); k.counter = cnt; save(db);
-    return login(res, user);
+    pend2.delete(pt); return login(res, user);
+  }
+  if (m === 'GET' && p === '/api/announcements') {
+    if (!u) return send(res, 200, { items: [] });
+    const all = (db.announcements || []).filter(x => u.role === 'admin' || x.on);
+    if (u.role !== 'admin' && u.role !== 'customer') return send(res, 200, { items: [] });
+    return send(res, 200, { items: all.map(pubAnn) });
+  }
+  if (m === 'POST' && p === '/api/announcements') {
+    need(u, 'admin'); const b = await body(req); const title = String(b.title || '').trim().slice(0, 80), text = String(b.text || '').trim().slice(0, 600), image = String(b.image || '');
+    if (!title && !text && !image) throw new Err(400, 'اكتب عنوان أو نص أو ضيف صورة');
+    if (image && !/^(https?:\/\/|data:image\/)/.test(image)) throw new Err(400, 'رابط الصورة غير صحيح');
+    db.announcements = db.announcements || []; if (db.announcements.length >= 30) throw new Err(400, 'امسح إعلانات قديمة الأول');
+    const it = { id: (db.nextAnn = (db.nextAnn || 0) + 1), title, text, image, on: true, createdAt: new Date().toISOString() }; db.announcements.push(it); save(db); return send(res, 201, { item: pubAnn(it) });
+  }
+  let ma = /^\/api\/announcements\/(\d+)$/.exec(p);
+  if (ma && m === 'PUT') { need(u, 'admin'); const it = (db.announcements || []).find(x => x.id == ma[1]); if (!it) throw new Err(404, 'مش موجود'); const b = await body(req); it.on = !!b.on; save(db); return send(res, 200, { item: pubAnn(it) }); }
+  if (ma && m === 'DELETE') { need(u, 'admin'); const n = (db.announcements || []).length; db.announcements = (db.announcements || []).filter(x => x.id != ma[1]); if (db.announcements.length === n) throw new Err(404, 'مش موجود'); save(db); return send(res, 200, { ok: true }); }
+  let ia = /^\/img\/ann\/(\d+)$/.exec(p);
+  if (ia && m === 'GET') {
+    const it = (db.announcements || []).find(x => x.id == ia[1]), mm = it && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(it.image || '');
+    if (!mm) throw new Err(404, 'غير موجود');
+    res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
   }
   if (m === 'POST' && p === '/api/forgot') {
     const b = await body(req); checkCaptcha(b); const un = String(b.username || '').trim().toLowerCase(), ph = normPhone(b.phone), x = ph ? db.users.find(y => y.role === 'customer' && y.username === un && y.phone === ph) : null;
@@ -317,7 +352,7 @@ async function api(req, res, url) {
   if (m === 'POST' && mr) {
     need(u, 'admin'); const x = db.users.find(y => y.id == mr[1] && y.role === 'customer'); if (!x) throw new Err(404, 'العميل مش موجود');
     const al = 'abcdefghjkmnpqrstuvwxyz23456789'; let t = ''; for (const by of crypto.randomBytes(8)) t += al[by % al.length];
-    x.salt = crypto.randomBytes(16).toString('hex'); x.hash = await hashA(t, x.salt); delete x.resetAt; save(db); return send(res, 200, { tempPassword: t });
+    x.salt = crypto.randomBytes(16).toString('hex'); x.hash = await hashA(t, x.salt); delete x.resetAt; delete x.passkeys; save(db); return send(res, 200, { tempPassword: t });
   }
   if (m === 'POST' && p === '/api/logout') {
     const mm = /sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (mm) sessions.delete(mm[1]);
@@ -449,7 +484,7 @@ function pkClient(cdj, type, c, rp) {
   return crypto.createHash('sha256').update(unb64u(cdj)).digest();
 }
 const pkOff = () => process.env.ADMIN_PASSKEY_OFF === '1';
-const enrollTk = new Map();
+const enrollTk = new Map(), pend2 = new Map();
 function pkRegOptions(u, req) {
   const rp = pkRp(req), c = pkNew('reg', u.id);
   return { cid: c.id, publicKey: { challenge: c.challenge, rp: { id: rp.rpId, name: 'Tekmoo' }, user: { id: b64u('u' + u.id), name: u.username + (u.phone ? ' (' + u.phone + ')' : ''), displayName: u.username }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000, attestation: 'none', authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' }, excludeCredentials: (u.passkeys || []).map(k => ({ type: 'public-key', id: k.id })) } };
@@ -506,5 +541,5 @@ function start() { http.createServer(async (req, res) => {
     await pool.query('CREATE TABLE IF NOT EXISTS store(id int primary key, data jsonb not null)');
     const r = await pool.query('SELECT data FROM store WHERE id=1'); stored = r.rows[0] && r.rows[0].data;
   }
-  db = load(stored); db.sessions = db.sessions || {}; syncAdminPass(); db.users.forEach(x => { if (x.role === 'customer') x.status = 'active'; }); db.products.forEach(x => { const id = catResolve(x.cat) || catResolve(x.category); if (id) { x.cat = id; x.category = CATN[id].name; } else { x.cat = ''; if (x.category === undefined) x.category = ''; } }); sweepSessions(); save(db); setInterval(sweepSessions, 3600000).unref(); start();
+  db = load(stored); db.sessions = db.sessions || {}; if (!db.sessResetV40) { db.sessions = {}; db.sessionAt = {}; db.sessResetV40 = true; console.log('one-time: all sessions reset'); saveSoon(); } syncAdminPass(); db.users.forEach(x => { if (x.role === 'customer') x.status = 'active'; }); db.products.forEach(x => { const id = catResolve(x.cat) || catResolve(x.category); if (id) { x.cat = id; x.category = CATN[id].name; } else { x.cat = ''; if (x.category === undefined) x.category = ''; } }); sweepSessions(); save(db); setInterval(sweepSessions, 3600000).unref(); start();
 })();
