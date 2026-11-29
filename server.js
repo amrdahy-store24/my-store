@@ -492,6 +492,15 @@ async function api(req, res, url) {
     const s = (await body(req)).status; if (!['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].includes(s)) throw new Err(400, 'حالة غير صحيحة');
     o.status = s; save(db); return send(res, 200, { order: o });
   }
+  mt = /^\/api\/orders\/(\d+)\/discount$/.exec(p);
+  if (mt && m === 'PUT') {
+    need(u, 'admin'); const o = db.orders.find(x => x.id == mt[1]); if (!o) throw new Err(404, 'الطلب مش موجود');
+    if (o.status === 'ملغي' || o.status === 'تم التسليم') throw new Err(409, 'مينفعش تعدّل الخصم على طلب ملغي أو اتسلّم');
+    const raw = (await body(req)).pct, pct = raw === '' || raw == null ? 0 : Number(raw); if (!isFinite(pct) || pct < 0 || pct > 100) throw new Err(400, 'نسبة الخصم لازم تكون من 0 لـ 100');
+    const sub = o.items.reduce((s2, i) => s2 + i.price * i.qty, 0), d = Math.round(sub * pct) / 100;
+    if (pct > 0) { o.discountPct = Math.round(pct * 100) / 100; o.discount = d; } else { delete o.discountPct; delete o.discount; }
+    o.total = Math.round((sub - (pct > 0 ? d : 0) + (o.shipping || 0)) * 100) / 100; save(db); return send(res, 200, { order: o });
+  }
   mt = /^\/api\/orders\/(\d+)\/cancel$/.exec(p);
   if (mt && m === 'POST') {
     need(u); const o = db.orders.find(x => x.id == mt[1] && x.userId === u.id); if (!o) throw new Err(404, 'الطلب مش موجود');
