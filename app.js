@@ -466,7 +466,7 @@ async function perkBody(k) {
   return chL(`الشحن إلى ${c}: مصاريف الشحن حسب ${COUNTRY === 'EG' ? 'المحافظة' : 'المنطقة'}، من ${r}. بتختار منطقتك في السلة وبتشوف المصاريف بالظبط قبل ما تأكد الطلب.`, `Shipping to ${c}: the fee depends on your ${COUNTRY === 'EG' ? 'governorate' : 'region'}, ${r}. Pick your area in the cart and you see the exact fee before you confirm.`);
 }
 async function perkOpen(k, el) {
-  const ic0 = el && el.querySelector('i'); if (ic0) { ic0.classList.remove('pop'); void ic0.offsetWidth; ic0.classList.add('pop'); }
+  const ic0 = el && el.querySelector('i'); if (ic0) { ic0.classList.remove('pkpp'); void ic0.offsetWidth; ic0.classList.add('pkpp'); }
   perkClose(); const o = document.createElement('div'); o.id = 'pksh'; o.className = 'pksh'; o.setAttribute('dir', LANG === 'en' ? 'ltr' : 'rtl');
   o.innerHTML = `<div class="pkbg" onclick="perkClose()"></div><div class="pkc" role="dialog" aria-modal="true" aria-label="${chL(PK[k].a, PK[k].e)}"><span class="pkg"></span><div class="pkh"><i>${ic(PK[k].i, 28)}</i><h3>${chL(PK[k].a, PK[k].e)}</h3></div><p id="pkt" class="pkp">…</p><button class="btn wide" onclick="perkClose()">${chL('تمام', 'Got it')}</button></div>`;
   document.body.appendChild(o); document.addEventListener('keydown', perkEsc);
