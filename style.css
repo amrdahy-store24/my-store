@@ -332,3 +332,5 @@ html[data-theme=dark] .pkr .rm{background:#1a2243;border-color:#2a3358}
 .slider .hero p{font-size:clamp(12px,1.6vw,14px)}
 @media(max-width:640px){.slider .slide{height:230px}.slider .hero h2{font-size:19px}.slider .hero p{font-size:12px}.slider .offer h3{font-size:17px}.tick{font-size:12px}}
 @media(min-width:641px){.slider .hero h2{font-size:clamp(19px,2.7vw,28px)}}
+
+.brand .ah{width:26px;height:26px;flex:none;opacity:.55;margin-inline:-2px 2px;filter:saturate(.9);transition:opacity .2s}.brand:hover .ah{opacity:.85}@media(max-width:640px){.brand .ah{width:22px;height:22px}}
