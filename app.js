@@ -195,7 +195,7 @@ const cOffP = p => { const o = p.offer; if (!o || !o.on) return 0; return COUNTR
 const cPrice = p => { const r = cReg(p), o = cOffP(p); return r != null && o > 0 && o < r ? o : r; };
 const cHasOff = p => { const r = cReg(p), o = cOffP(p); return r != null && o > 0 && o < r; };
 const cPct = p => Math.round((1 - cPrice(p) / cReg(p)) * 100);
-const priceHtml = p => cHasOff(p) ? `<s class="was">${money(cReg(p))}</s> <span class="nowp">${money(cPrice(p))}</span><small>${sym()}</small>` : `${money(cPrice(p))}<small>${sym()}</small>`;
+const priceHtml = p => cHasOff(p) ? `<s class="was"><span class="n">${money(cReg(p))} ${sym()}</span></s><span class="nowrow"><span class="nowp">${money(cPrice(p))}</span><small>${sym()}</small></span><span class="sv">وفّر ${money(cReg(p) - cPrice(p))} ${sym()}</span>` : `${money(cPrice(p))}<small>${sym()}</small>`;
 const cm = n => money(n) + ' ' + sym();
 const cOpts = sel => Object.keys(CNT).map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${esc(cnm(c))}</option>`).join('');
 function regCountry(c) { if (!CNT[c]) return; COUNTRY = c; try { localStorage.setItem('country', c); } catch {} const ph = $('#ph'); if (ph) ph.placeholder = c === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'; CH.hist = []; loadData().catch(() => {}); }
