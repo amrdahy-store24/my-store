@@ -344,3 +344,9 @@ html[data-theme=dark] .pkr .rm{background:#1a2243;border-color:#2a3358}
 .perks .perk i{background:#fff!important;color:var(--pi)!important;box-shadow:0 6px 14px -6px rgba(0,0,0,.35)}
 .perks .perk i svg{stroke:currentColor;color:var(--pi)}
 html[data-theme=dark] .perks .perk i{background:#fff!important}
+
+/* product offers */
+.price .was{font-size:.62em;font-weight:600;color:var(--mut);text-decoration:line-through;text-decoration-thickness:2px;margin-inline-end:6px}.price.hasoff .nowp{color:#e8523f}
+.tag.off{inset-inline-start:auto;inset-inline-end:10px;background:linear-gradient(135deg,#ff8a4c,#f0527a);box-shadow:0 6px 14px -6px #f0527a;font-size:12px;padding:3px 10px}
+.pdp .was{font-size:.6em;font-weight:600;color:var(--mut);text-decoration:line-through;margin-inline-end:8px}.pdp .nowp{color:#e8523f}.pdoff{display:inline-block;vertical-align:middle;margin-inline-start:10px;font-size:14px;font-weight:800;color:#fff;background:linear-gradient(135deg,#ff8a4c,#f0527a);border-radius:99px;padding:2px 12px}
+.ofin{margin-top:6px;border-style:dashed!important}.ofsw{margin-top:10px}

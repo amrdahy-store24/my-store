@@ -105,7 +105,9 @@ function need(u, role) { if (!u) throw new Err(401, 'سجّل دخولك الأ�
 // ردود الشات التلقائي (قابلة للتعديل من لوحة التحكم). k = كلمات مفتاحية للمطابقة
 const COUNTRIES = { EG: { ar: 'مصر', en: 'Egypt', cur: 'EGP', sym: 'ج.م' }, SA: { ar: 'السعودية', en: 'Saudi Arabia', cur: 'SAR', sym: 'ر.س' }, AE: { ar: 'الإمارات', en: 'UAE', cur: 'AED', sym: 'د.إ' }, IQ: { ar: 'العراق', en: 'Iraq', cur: 'IQD', sym: 'د.ع' }, OM: { ar: 'عُمان', en: 'Oman', cur: 'OMR', sym: 'ر.ع' } };
 const cc = v => { v = String(v || '').toUpperCase(); return COUNTRIES[v] ? v : ''; };
-const pPrice = (p, c) => c === 'EG' ? (p.price == null || p.price === '' || !(Number(p.price) >= 0) ? null : Number(p.price)) : (p.prices && Number(p.prices[c]) > 0 ? Number(p.prices[c]) : null);
+const pReg = (p, c) => c === 'EG' ? (p.price == null || p.price === '' || !(Number(p.price) >= 0) ? null : Number(p.price)) : (p.prices && Number(p.prices[c]) > 0 ? Number(p.prices[c]) : null);
+const offOf = (p, c) => (p.offer && p.offer.on) ? (c === 'EG' ? Number(p.offer.price) : Number((p.offer.prices || {})[c])) : 0;
+const pPrice = (p, c) => { const r = pReg(p, c), o = offOf(p, c); return r != null && o > 0 && o < r ? o : r; };
 const regionsOf = c => ((db.regions || {})[c] || []).filter(r => r && r.n && Number(r.fee) >= 0).map(r => ({ n: String(r.n), fee: Number(r.fee) }));
 const cShip = c => { const r = regionsOf(c); return r.length ? r : null; };
 const SHIP_TIERS = [
@@ -190,7 +192,13 @@ function cleanProduct(b) {
   const prices = {}; for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const raw = (b.prices || {})[c]; if (raw === '' || raw == null) continue; const v = Number(raw); if (!(v > 0) || !isFinite(v) || v > 1e9) throw new Err(400, 'سعر ' + COUNTRIES[c].ar + ' غير صحيح'); prices[c] = Math.round(v * 100) / 100; }
   const catId = catResolve(b.cat) || catResolve(b.category);
   if (b.cat && !catId) throw new Err(400, 'القسم غير صحيح');
-  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  const ob = b.offer || {}, offer = { on: !!ob.on, price: null, prices: {} };
+  { const r = Number(ob.price); if (ob.price !== '' && ob.price != null) { if (!(r > 0) || !isFinite(r) || r > 1e9) throw new Err(400, 'سعر العرض غير صحيح'); offer.price = Math.round(r * 100) / 100; }
+    for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const raw = (ob.prices || {})[c]; if (raw === '' || raw == null) continue; const v = Number(raw); if (!(v > 0) || !isFinite(v) || v > 1e9) throw new Err(400, 'سعر العرض في ' + COUNTRIES[c].ar + ' غير صحيح'); offer.prices[c] = Math.round(v * 100) / 100; } }
+  if (offer.price != null && (egBlank || offer.price >= price)) { if (egBlank) offer.price = null; else throw new Err(400, 'سعر العرض لازم يكون أقل من السعر الأصلي'); }
+  for (const c of Object.keys(offer.prices)) { if (prices[c] == null) delete offer.prices[c]; else if (offer.prices[c] >= prices[c]) throw new Err(400, 'سعر العرض في ' + COUNTRIES[c].ar + ' لازم يكون أقل من السعر الأصلي'); }
+  if (offer.on && offer.price == null && !Object.keys(offer.prices).length) throw new Err(400, 'اكتب سعر بعد العرض في دولة واحدة على الأقل أو اقفل العرض');
+  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
