@@ -95,7 +95,7 @@ async function liveSigs() {
   if (me) { const r = await api('/api/orders').catch(() => null); o.o = JSON.stringify(r); if (me.role === 'admin') { const u = await api('/api/users').catch(() => null); o.u = JSON.stringify(u); } }
   return o;
 }
-function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'فيه تحديث جديد، دوس عشان يظهر'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = () => { livePill(false); liveRender(); }; document.body.appendChild(p); }
+function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'فيه تحديث جديد، دوس عشان يظهر'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;white-space:nowrap;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = () => { livePill(false); liveRender(); }; document.body.appendChild(p); }
 async function liveRender() { const y = scrollY; if (view === 'prod' && !products.some(p => p.id === curArg && vis(p))) await go('shop', undefined, true); else await go(view, curArg, true); scrollTo(0, y); }
 async function liveApply(force) {
   const n = await liveSigs(); const dch = n.d !== sigs.d, och = n.o !== sigs.o || n.u !== sigs.u; sigs = n;
