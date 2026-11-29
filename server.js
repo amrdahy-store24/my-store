@@ -492,6 +492,14 @@ async function api(req, res, url) {
     const s = (await body(req)).status; if (!['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].includes(s)) throw new Err(400, 'حالة غير صحيحة');
     o.status = s; save(db); return send(res, 200, { order: o });
   }
+  mt = /^\/api\/orders\/(\d+)\/cancel$/.exec(p);
+  if (mt && m === 'POST') {
+    need(u); const o = db.orders.find(x => x.id == mt[1] && x.userId === u.id); if (!o) throw new Err(404, 'الطلب مش موجود');
+    if (o.status === 'ملغي') return send(res, 200, { order: o });
+    if (o.status !== 'جديد') throw new Err(409, 'الطلب حالته اتغيّرت ومينفعش يتلغي من هنا دلوقتي، كلّمنا على واتساب');
+    for (const it of o.items) { const pr = db.products.find(x => x.id === it.id); if (pr) pr.stock += it.qty; }
+    o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); save(db); return send(res, 200, { order: o });
+  }
   mt = /^\/api\/orders\/(\d+)$/.exec(p);
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const i = db.orders.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'الطلب مش موجود');
