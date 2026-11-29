@@ -85,7 +85,7 @@ function applyDrafts() {
   els.sort((a, b) => (/^(checkbox|radio)$/.test(b[1].type) || b[1].tagName === 'SELECT' ? 1 : 0) - (/^(checkbox|radio)$/.test(a[1].type) || a[1].tagName === 'SELECT' ? 1 : 0));
   for (const [k, el] of els) { const d = drafts[k]; if ('c' in d) { if (el.checked !== d.c) { el.checked = d.c; el.dispatchEvent(new Event('change', { bubbles: true })); } } else if (el.value !== d.v) { el.value = d.v; el.dispatchEvent(new Event('input', { bubbles: true })); } }
 }
-async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} return r; }
+async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} try { cardsStart(); if (view === 'prod') glStart(); else clearInterval(glT); } catch {} return r; }
 let scT; addEventListener('scroll', () => { clearTimeout(scT); scT = setTimeout(saveState, 250); }, { passive: true }); addEventListener('pagehide', saveState);
 const OVL = '#menu,#catsheet,.odm,.lb,#pksh,#pkpromo,#ordm,#cxm,#vism,.pksh';
 let liveRev = null, liveBusy = false, livePend = false, sigs = {};
@@ -113,6 +113,29 @@ async function liveTick() {
     if (liveRev === null) { liveRev = r.rev; sigs = await liveSigs(); } else if (r.rev !== liveRev || livePend) { liveRev = r.rev; await liveApply(); } } catch {} finally { liveBusy = false; }
 }
 setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
+
+// ---- auto-rotate through all product images (cards + product page) ----
+function cardSlides(p) { const im = p.images || []; if (im.length < 2) return ''; return im.map((u, i) => `<i class="cs${i ? '' : ' on'}" data-u="${esc(u)}"${i ? '' : ` style="background-image:url('${esc(u)}')"`}></i>`).join('') + (im.length <= 8 ? `<span class="cd">${im.map((u, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</span>` : `<span class="cd cn" dir="ltr">1/${im.length}</span>`); }
+let cardT = null, cardIO = null, glT = null, glPause = 0;
+const reduceMo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+function cardAdv(el) {
+  const s = el.querySelectorAll('.cs'); if (s.length < 2) return; const nx = ((el._i || 0) + 1) % s.length, a = s[nx];
+  const done = () => { s.forEach((x, k) => x.classList.toggle('on', k === nx)); el._i = nx; el.querySelectorAll('.cd i').forEach((d, k) => d.classList.toggle('on', k === nx)); const c = el.querySelector('.cd.cn'); if (c) c.textContent = (nx + 1) + '/' + s.length; };
+  if (a.style.backgroundImage) return done();
+  const im = new Image(); im.onload = () => { a.style.backgroundImage = `url('${a.dataset.u}')`; done(); }; im.onerror = () => { el._i = nx; }; im.src = a.dataset.u;
+}
+function cardsStart() {
+  clearInterval(cardT); if (cardIO) { cardIO.disconnect(); cardIO = null; }
+  const els = [...document.querySelectorAll('.card .img[data-n]')]; if (!els.length || reduceMo()) return;
+  cardIO = new IntersectionObserver(es => es.forEach(e => { e.target._v = e.isIntersecting; }), { threshold: .3 });
+  els.forEach((el, i) => { el._i = 0; el._t = Date.now() + (i % 4) * 700; cardIO.observe(el); });
+  cardT = setInterval(() => { if (document.hidden) return; const l = document.querySelectorAll('.card .img[data-n]'); if (!l.length) { clearInterval(cardT); return; } const n = Date.now(); l.forEach(el => { if (!el._v || n - el._t < 3200) return; cardAdv(el); el._t = n; }); }, 600);
+}
+function glStart() {
+  clearInterval(glT); const t = $('#gltr'); if (!t || t.children.length < 2 || reduceMo()) return;
+  const g = $('#gl'); const pz = () => { glPause = Date.now() + 10000; }; ['pointerdown', 'touchstart', 'wheel', 'click'].forEach(ev => g.addEventListener(ev, pz, { passive: true }));
+  glT = setInterval(() => { const tr = $('#gltr'); if (!tr) { clearInterval(glT); return; } if (document.hidden || document.querySelector('.lb') || Date.now() < glPause) return; const i = glIdx(), n = tr.children.length; glTo(i + 1 >= n ? 0 : i + 1); }, 4000);
+}
 let repNext = false;
 const goR = (v, a) => { repNext = true; return go(v, a); };
 async function go0(v, arg, quiet, pop) {
@@ -231,7 +254,7 @@ async function favAdminPanel() {
   const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/favs/stats'); } catch { return; }
   const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>${ic('heart', 18)} المنتجات المفضّلة عند العملاء (${r.total})</h2>` + (r.stats.length ? r.stats.map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.name)}</b><div class="sm">${x.users.map(u => esc(u.username)).join('، ')}</div></div><span class="st s2">${x.count} ❤</span></div>`).join('') : '<div class="empty">لسه مفيش حد ضاف منتج للمفضلة.</div>'); app.appendChild(d);
 }
-function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}">${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
+function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}"${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
   <div class="b"><div class="nm">${esc(p.name)}</div><div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>
   <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
