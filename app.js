@@ -40,7 +40,7 @@ function renderMenu() {
   const row = (ico, t, oc, sub = '') => `<button class="mi" onclick="${oc}"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const link = (ico, t, href, sub = '') => `<a class="mi" href="${href}" target="_blank" rel="noopener"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small dir="ltr">${sub}</small>` : ''}</span></a>`;
   const cl = cats();
-  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${row('heart', 'المفضلة', "menuGo('favs')", me.favs && me.favs.length ? me.favs.length + ' منتج' : '')}${me.role === 'customer' ? row('gear', 'حسابي وإعدادات الحماية', "menuGo('settings')") : ''}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
+  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${row('heart', 'المفضلة', "menuGo('favs')", me.favs && me.favs.length ? me.favs.length + ' منتج' : '')}${row('gear', me.role === 'admin' ? 'الإعدادات (تغيير الباسورد)' : 'حسابي وإعدادات الحماية', "menuGo('settings')")}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
     : `<p class="mhint">سجّل الدخول أو أنشئ حساب</p>${row('user', 'دخول', "menuGo('login')")}${row('plus', 'حساب جديد', "menuGo('register')")}`;
   const el = document.createElement('div'); el.id = 'menu';
   el.innerHTML = `<div class="mov" onclick="closeMenu()"></div><aside class="msh" role="dialog" aria-label="القائمة"><div class="mh">${WM()}<button class="mx" onclick="closeMenu()" aria-label="إغلاق">✕</button></div>
@@ -165,11 +165,24 @@ function favsView(f) {
   const l = products.filter(p => vis(p) && isFav(p.id));
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${ic('heart', 22)} المفضلة <small class="small">(<span id="fvn">${l.length}</span>)</small></h2>` + (l.length ? `<div class="grid">${l.map(cardHtml).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('heart', 56)}</div>لسه مضفتش حاجة للمفضلة. دوس على القلب في أي منتج يعجبك.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="go('shop')">تصفّح المنتجات</button></div></div>`);
 }
-async function visAdminPanel() {
-  const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/visits/stats'); } catch { return; }
+function visClose() { const m = $('#vism'); if (m) m.remove(); document.body.style.overflow = ''; }
+function visOpen() {
+  const r = window.VIS; if (!r) return; visClose();
   const mx = Math.max(1, ...r.week.map(x => x.n)), dn = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const box = (n, l, c) => `<div style="flex:1;min-width:92px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center"><div style="font-size:24px;font-weight:800;color:${c || 'var(--ink)'}">${n}</div><div class="small">${l}</div></div>`;
-  const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>${ic('user', 18)} زوّار المتجر</h2><div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap">${box(r.today, 'زوّار النهاردة', 'var(--brand)')}${box(r.yesterday, 'امبارح')}${box(r.total, 'إجمالي الزوّار')}</div><div class="row" style="gap:8px;margin-bottom:14px;flex-wrap:nowrap">${box(r.installed, 'نزّلوا المتجر على الموبايل', 'var(--ok)')}${box(r.standalone, 'بيفتحوه من الشاشة الرئيسية')}</div><div style="display:flex;gap:6px;align-items:flex-end;height:90px">${r.week.map(x => `<div style="flex:1;text-align:center"><div class="small" style="font-size:11px">${x.n}</div><div style="height:${Math.max(4, Math.round(x.n / mx * 60))}px;background:linear-gradient(180deg,#7c6cff,#ff9a5a);border-radius:6px"></div><div class="small" style="font-size:11px">${dn[new Date(x.day + 'T12:00:00').getDay()]}</div></div>`).join('')}</div><div class="small" style="margin-top:10px">كل زائر بيتحسب مرة واحدة بكود مجهول، من غير أي بيانات شخصية. آخر 7 أيام.</div>`; const st = app.querySelector(':scope > .stats'); if (st) st.after(d); else app.appendChild(d);
+  const m = document.createElement('div'); m.id = 'vism'; m.className = 'odm'; m.onclick = e => { if (e.target === m) visClose(); };
+  m.innerHTML = `<div class="odc" role="dialog" aria-modal="true"><div class="odh"><h3>زوّار المتجر</h3><button class="odx" onclick="visClose()" aria-label="إغلاق">✕</button></div><div class="odb" style="padding-top:16px">
+  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap">${box(r.today, 'زوّار النهاردة', 'var(--brand)')}${box(r.yesterday, 'امبارح')}${box(r.total, 'إجمالي الزوّار')}</div>
+  <div class="row" style="gap:8px;margin-bottom:16px;flex-wrap:nowrap">${box(r.installed, 'نزّلوا المتجر على الموبايل', 'var(--ok)')}${box(r.standalone, 'بيفتحوه من الشاشة الرئيسية')}</div>
+  <div class="od-s" style="margin-top:0">آخر 7 أيام</div><div style="display:flex;gap:6px;align-items:flex-end;height:96px">${r.week.map(x => `<div style="flex:1;text-align:center"><div class="small" style="font-size:11px">${x.n}</div><div style="height:${Math.max(4, Math.round(x.n / mx * 60))}px;background:linear-gradient(180deg,#7c6cff,#ff9a5a);border-radius:6px"></div><div class="small" style="font-size:11px">${dn[new Date(x.day + 'T12:00:00').getDay()]}</div></div>`).join('')}</div>
+  <div class="small" style="margin-top:12px">كل زائر بيتحسب مرة واحدة بكود مجهول، من غير أي بيانات شخصية.</div></div></div>`;
+  document.body.appendChild(m); document.body.style.overflow = 'hidden';
+}
+async function visAdminPanel() {
+  const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/visits/stats'); } catch { return; }
+  window.VIS = r; const st = app.querySelector(':scope > .stats'); if (!st || st.querySelector('.vt')) return;
+  const t = document.createElement('div'); t.className = 'stat vt'; t.setAttribute('role', 'button'); t.tabIndex = 0; t.onclick = visOpen; t.onkeydown = e => { if (e.key === 'Enter') visOpen(); };
+  t.innerHTML = `<span>زوّار النهاردة</span><b>${r.today}</b><em>الإجمالي ${r.total} • اضغط للتفاصيل</em>`; st.appendChild(t);
 }
 async function favAdminPanel() {
   const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/favs/stats'); } catch { return; }
@@ -362,7 +375,7 @@ async function ordersView(f) {
   const { orders } = await api('/api/orders');
   $('#app').innerHTML = f + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
-  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div></div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>${me.role === 'admin' ? `<div class="panel narrow" style="margin-top:16px"><h2>تغيير الباسورد</h2><div id="pm"></div><label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password"><label>الباسورد الجديد</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">حفظ الباسورد الجديد</button></div>` : `<div class="alt" style="margin:16px 0"><a onclick="go('settings')" style="font-weight:800">تغيير الباسورد وإعدادات الحماية ←</a></div>`}`;
+  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div></div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
 }
 let editing = null, catSel = '';
 async function adminView(f, tab) {
@@ -417,7 +430,7 @@ function ordOpen(id) {
 }
 function ordStat(id, s) { const o = (window.ORD || []).find(x => x.id === id); if (o) o.status = s; const m = $('#ordm .odh .st'); if (m) { m.textContent = s; m.className = 'st ' + stc(s); } ordUpd(id, s); }
 function ordUpd(id, s) { const c = [...document.querySelectorAll('.ord.tap')].find(x => x.getAttribute('onclick') === `ordOpen(${id})`); if (c) { const st = c.querySelector('.st'); if (st) { st.textContent = s; st.className = 'st ' + stc(s); } const sel = c.querySelector('select'); if (sel) sel.value = s; } }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') ordClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { ordClose(); visClose(); } });
 async function setStatus(id, s) { try { await api(`/api/orders/${id}/status`, 'PUT', { status: s }); const b = $('#do' + id); if (b) b.style.display = s === 'ملغي' ? '' : 'none'; } catch (e) { alert(e.message); } }
 function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
 function openCat(top) {
@@ -573,8 +586,7 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 
 function settingsView(f) {
   if (!me) return goR('login');
-  if (me.role !== 'customer') return go('admin');
-  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">حسابي وإعدادات الحماية</h2><div id="m"></div>
+  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${me.role === 'admin' ? 'الإعدادات' : 'حسابي وإعدادات الحماية'}</h2><div id="m"></div>
   <div class="panel"><h2>تغيير الباسورد</h2><div id="pm"></div><label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password"><label>الباسورد الجديد</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">حفظ الباسورد الجديد</button></div>`;
   return Promise.resolve();
 }

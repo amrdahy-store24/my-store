@@ -394,3 +394,4 @@ html[data-theme=dark] .price .sv,html[data-theme=dark] .pdp .sv{background:#1238
 .od-b{background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 12px;font-size:12px;font-weight:800;color:var(--brand);text-decoration:none}
 .od-i{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line)}.od-i small{color:var(--mut)}.od-t{font-size:17px;font-weight:800;border-bottom:0;color:var(--brand)}
 html[data-theme=dark] .odx,html[data-theme=dark] .od-b{background:#10162f}
+.stat.vt{background:linear-gradient(135deg,#6d5efc,#ff8a5a);cursor:pointer;position:relative;transition:.15s}.stat.vt:active{transform:scale(.98)}.stat.vt em{display:block;font-style:normal;font-size:11px;opacity:.9;margin-top:2px}
