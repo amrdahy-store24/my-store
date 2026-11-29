@@ -112,6 +112,7 @@ const cc = v => { v = String(v || '').toUpperCase(); return COUNTRIES[v] ? v : '
 const pReg = (p, c) => c === 'EG' ? (p.price == null || p.price === '' || !(Number(p.price) >= 0) ? null : Number(p.price)) : (p.prices && Number(p.prices[c]) > 0 ? Number(p.prices[c]) : null);
 const offOf = (p, c) => (p.offer && p.offer.on) ? (c === 'EG' ? Number(p.offer.price) : Number((p.offer.prices || {})[c])) : 0;
 const pPrice = (p, c) => { const r = pReg(p, c), o = offOf(p, c); return r != null && o > 0 && o < r ? o : r; };
+const dealOf = (p, c) => { const d = p.deal; if (!d || !d.on || !(Number(d.qty) >= 2)) return null; const v = c === 'EG' ? Number(d.price) : Number((d.prices || {})[c]), u = pPrice(p, c); return v > 0 && u != null && v < u ? { qty: Number(d.qty), price: v, } : null; };
 const regionsOf = c => ((db.regions || {})[c] || []).filter(r => r && r.n && Number(r.fee) >= 0).map(r => ({ n: String(r.n), fee: Number(r.fee) }));
 const cShip = c => { const r = regionsOf(c); return r.length ? r : null; };
 const SHIP_TIERS = [
@@ -202,7 +203,13 @@ function cleanProduct(b) {
   if (offer.price != null && (egBlank || offer.price >= price)) { if (egBlank) offer.price = null; else throw new Err(400, 'سعر العرض لازم يكون أقل من السعر الأصلي'); }
   for (const c of Object.keys(offer.prices)) { if (prices[c] == null) delete offer.prices[c]; else if (offer.prices[c] >= prices[c]) throw new Err(400, 'سعر العرض في ' + COUNTRIES[c].ar + ' لازم يكون أقل من السعر الأصلي'); }
   if (offer.on && offer.price == null && !Object.keys(offer.prices).length) throw new Err(400, 'اكتب سعر بعد العرض في دولة واحدة على الأقل أو اقفل العرض');
-  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  const db0 = b.deal || {}, deal = { on: !!db0.on, qty: parseInt(db0.qty, 10) || 0, price: null, prices: {} };
+  { const effOf = c => { const reg = c === 'EG' ? (egBlank ? null : price) : (prices[c] == null ? null : prices[c]); const o = c === 'EG' ? offer.price : offer.prices[c]; return reg != null && offer.on && o > 0 && o < reg ? o : reg; };
+    const chk = (raw, c) => { if (raw === '' || raw == null) return null; const v = Number(raw); if (!(v > 0) || !isFinite(v) || v > 1e9) throw new Err(400, 'سعر عرض الكمية غير صحيح'); const eff = effOf(c); if (eff == null) return null; if (v >= eff) throw new Err(400, 'سعر القطعة في عرض الكمية لازم يكون أقل من سعر القطعة العادي' + (c === 'EG' ? '' : ' في ' + COUNTRIES[c].ar)); return Math.round(v * 100) / 100; };
+    deal.price = chk(db0.price, 'EG'); for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const v = chk((db0.prices || {})[c], c); if (v != null) deal.prices[c] = v; } }
+  if (deal.qty && (deal.qty < 2 || deal.qty > 1000)) throw new Err(400, 'عدد القطع في العرض لازم يكون من 2 لـ 1000');
+  if (deal.on && (!deal.qty || (deal.price == null && !Object.keys(deal.prices).length))) throw new Err(400, 'اكتب عدد القطع وسعر القطعة في عرض الكمية أو اقفل المفتاح');
+  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
@@ -476,7 +483,9 @@ async function api(req, res, url) {
       if (!pr || !(q > 0)) throw new Err(400, 'منتج غير صالح في السلة');
       if (pr.stock < q) throw new Err(400, `الكمية المتاحة من "${pr.name}" هي ${pr.stock} فقط`);
       const up = pPrice(pr, country); if (up == null) throw new Err(400, `"${pr.name}" مش متاح في ${COUNTRIES[country].ar} حاليًا`);
-      items.push({ id: pr.id, name: pr.name, price: up, qty: q });
+      const dl = dealOf(pr, country);
+      if (dl && q === dl.qty) items.push({ id: pr.id, name: pr.name + ' (عرض ' + dl.qty + ' قطع)', price: dl.price, qty: q, deal: true });
+      else items.push({ id: pr.id, name: pr.name, price: up, qty: q });
     }
     let sh; if (country === 'EG') { sh = shipFor(String(b.area || '')); if (!sh) throw new Err(400, 'اختار المحافظة / المنطقة'); } else { const rl = cShip(country); if (rl == null) throw new Err(400, 'الطلب لـ' + COUNTRIES[country].ar + ' لسه مش متاح (مناطق الشحن هتتحدد قريب). كلّم حد على واتساب.'); const r = rl.find(x => x.n === String(b.area || '')); if (!r) throw new Err(400, 'اختار المنطقة'); sh = { area: COUNTRIES[country].ar + ' - ' + r.n, fee: r.fee }; }
     const name = String(b.name || '').trim().replace(/\s+/g, ' ').slice(0, 80); if (name.split(' ').filter(w => w.length > 1).length < 2) throw new Err(400, 'اكتب اسمك بالكامل (الاسم الأول واسم العيلة)');
