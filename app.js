@@ -528,3 +528,13 @@ async function annAdd() { try { await api('/api/announcements', 'POST', { title:
 async function annToggle(id, on) { try { await api('/api/announcements/' + id, 'PUT', { on }); annList(); } catch (e) { alert(e.message); } }
 async function annDel(id) { if (!confirm('تحذف الإعلان؟')) return; try { await api('/api/announcements/' + id, 'DELETE'); annList(); } catch (e) { alert(e.message); } }
 async function annFile(inp) { const f = inp.files[0]; if (!f) return; try { annImg = await readFile(f, 900); $('#anm').innerHTML = msg('الصورة جاهزة، دوس إضافة', 'ok'); } catch { alert('صورة غير صالحة'); } }
+
+/* top news-ticker strip: welcome + adhkar and salawat */
+(function () {
+  const items = ['أهلاً بكم في متجر تيكمو', 'سبحان الله وبحمده، سبحان الله العظيم', 'اللهم صلِّ وسلِّم على نبينا محمد ﷺ', 'أستغفر الله العظيم وأتوب إليه', 'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير', 'لا حول ولا قوة إلا بالله', 'اللهم صلِّ على محمد وعلى آل محمد', 'سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر', 'حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم', 'اللهم إنك عفوٌّ تحب العفو فاعف عنا', 'لا إله إلا أنت سبحانك إني كنت من الظالمين', 'ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار'];
+  const t = document.getElementById('tkt'); if (!t) return;
+  const seg = items.map((x, i) => `<span class="tki${i ? '' : ' w'}">${x}</span>`).join('<span class="tks">✦</span>') + '<span class="tks">✦</span>';
+  t.innerHTML = `<div class="tkg">${seg}</div><div class="tkg" aria-hidden="true">${seg}</div>`;
+  const fit = () => { const g = t.firstChild.getBoundingClientRect().width; t.style.setProperty('--g', g + 'px'); t.style.animationDuration = Math.round(g / 45) + 's'; };
+  fit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+})();
