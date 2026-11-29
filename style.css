@@ -356,3 +356,4 @@ html[data-theme=dark] .perks .perk i{background:#fff!important}
 .slider .offer .pill{flex:none}
 .slider .slide .cta,.slider .slide .btn{flex:none;margin-top:auto}
 @media(max-width:640px){.slider .slide{min-height:230px;padding-bottom:44px}.slider .offer h3{font-size:15px}}
+.pw{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:10px;color:rgba(255,255,255,.6);font:600 12px/1 Poppins,Inter,Arial,sans-serif;letter-spacing:.4px;direction:ltr}.pw .ahf{width:20px;height:20px;opacity:.55}
