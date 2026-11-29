@@ -63,7 +63,19 @@ async function loadData() {
 }
 function refreshBg() { dataAt = Date.now(); loadData().then(ch => { if (ch && ['shop', 'prod', 'cart'].includes(view) && !document.activeElement?.matches?.('input,textarea') && !document.getElementById('menu')) go(view, curArg, true); }).catch(() => {}); }
 let curArg;
-async function go(v, arg, quiet) {
+let exitArm = 0, histOn = false;
+function exitToast() { let t = document.getElementById('xt'); if (t) t.remove(); t = document.createElement('div'); t.id = 'xt'; t.textContent = 'دوس رجوع تاني للخروج'; t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1b1f3a;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.3)'; document.body.appendChild(t); setTimeout(() => t.remove(), 2300); }
+window.addEventListener('popstate', e => {
+  const s = e.state; if (!s) return;
+  if (s.g) { if (Date.now() < exitArm) { exitArm = 0; return history.back(); } exitArm = Date.now() + 2500; history.pushState({ v: 'shop' }, ''); exitToast(); return go('shop', undefined, true, true); }
+  if (s.v) { closeMenu(); const cs = document.getElementById('catsheet'); if (cs) cs.remove(); go(s.v, s.arg, false, true); }
+});
+let repNext = false;
+const goR = (v, a) => { repNext = true; return go(v, a); };
+async function go(v, arg, quiet, pop) {
+  const rp = repNext; repNext = false;
+  if (rp && histOn && !pop) { try { history.replaceState({ v }, ''); } catch (e) {} }
+  else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, ''); } catch (e) {} }
   curArg = arg;
   if (!dataAt || v === 'admin') await loadData(); else if (!quiet && Date.now() - dataAt > 15000 && v !== 'login' && v !== 'register' && v !== 'forgot') refreshBg();
   const ch = v !== view; view = v; nav(); const f = flash; flash = '';
@@ -139,14 +151,14 @@ const heartBtn = (id, cls = '') => `<button type="button" class="hb${cls ? ' ' +
 function paintHearts() { document.querySelectorAll('.hb').forEach(b => { const on = isFav(+b.dataset.id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); const t = b.querySelector('.hl'); if (t) t.textContent = on ? 'اتضاف للمفضلة' : 'أضف للمفضلة'; }); }
 async function toggleFav(e, id) {
   e.stopPropagation(); e.preventDefault();
-  if (!me) { flash = msg('سجّل دخولك الأول عشان تحفظ المفضلة'); return go('login'); }
+  if (!me) { flash = msg('سجّل دخولك الأول عشان تحفظ المفضلة'); return goR('login'); }
   const old = (me.favs || []).slice(), on = !old.includes(id); me.favs = on ? old.concat(id) : old.filter(x => x !== id); paintHearts();
   const b = e.currentTarget; if (b && on) { b.classList.remove('pop2'); void b.offsetWidth; b.classList.add('pop2'); }
   if (view === 'favs' && !on) { const c = document.querySelector('.card[data-id="' + id + '"]'); if (c) { c.classList.add('fadeout'); setTimeout(() => { c.remove(); if (!document.querySelector('.grid .card')) favsView(''); else { const n = $('#fvn'); if (n) n.textContent = me.favs.length; } }, 250); } }
   try { const r = await api('/api/favs', 'POST', { id, on }); me.favs = r.favs; } catch (er) { me.favs = old; paintHearts(); }
 }
 function favsView(f) {
-  if (!me) { flash = msg('سجّل دخولك الأول'); return go('login'); }
+  if (!me) { flash = msg('سجّل دخولك الأول'); return goR('login'); }
   const l = products.filter(p => vis(p) && isFav(p.id));
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${ic('heart', 22)} المفضلة <small class="small">(<span id="fvn">${l.length}</span>)</small></h2>` + (l.length ? `<div class="grid">${l.map(cardHtml).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('heart', 56)}</div>لسه مضفتش حاجة للمفضلة. دوس على القلب في أي منتج يعجبك.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="go('shop')">تصفّح المنتجات</button></div></div>`);
 }
@@ -324,7 +336,7 @@ async function resetUser(id, name, phone) {
 async function logout() { await api('/api/logout', 'POST'); me = null; go('shop'); }
 const stc = s => ({ 'جديد': '', 'تم الشحن': 's2', 'تم التسليم': 's3', 'ملغي': 's4' }[s] || '');
 async function ordersView(f) {
-  if (!me) return go('login');
+  if (!me) return goR('login');
   const { orders } = await api('/api/orders');
   $('#app').innerHTML = f + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
@@ -332,7 +344,7 @@ async function ordersView(f) {
 }
 let editing = null, catSel = '';
 async function adminView(f, tab) {
-  if (!me || me.role !== 'admin') return go('login');
+  if (!me || me.role !== 'admin') return goR('login');
   const { orders } = await api('/api/orders'); const { users } = await api('/api/users'); const e = editing || {}; catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
   const revText = Object.entries(orders.filter(o => o.status !== 'ملغي').reduce((m, o) => { const k = o.sym || 'ج.م'; m[k] = (m[k] || 0) + Number(o.total); return m; }, {})).map(([k, v]) => money(v) + ' ' + k).join(' + ') || '0';
   const rev = orders.filter(o => o.status !== 'ملغي').reduce((s, o) => s + Number(o.total), 0);
@@ -413,7 +425,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); go('shop'); if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
+(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); go('shop'); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: 'shop' }, ''); histOn = true; } catch (e) {} if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;
@@ -522,7 +534,7 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 })();
 
 function settingsView(f) {
-  if (!me) return go('login');
+  if (!me) return goR('login');
   if (me.role !== 'customer') return go('admin');
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">حسابي وإعدادات الحماية</h2><div id="m"></div>
   <div class="panel"><h2>تغيير الباسورد</h2><div id="pm"></div><label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password"><label>الباسورد الجديد</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">حفظ الباسورد الجديد</button></div>`;
