@@ -65,10 +65,20 @@ process.on('unhandledRejection', e => console.error('unhandled', e && e.stack ||
 for (const sg of ['SIGTERM', 'SIGINT']) process.on(sg, () => { flushNow().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 4000).unref(); });
 
 const imgHash = new Map();
+function imgUrl(p, i, src) {
+  if (!src || !src.startsWith('data:')) return src || '';
+  const k = p.id + ':' + i; let h = imgHash.get(k);
+  if (!h || h.len !== src.length || h.head !== src.slice(-40)) { h = { len: src.length, head: src.slice(-40), v: crypto.createHash('md5').update(src).digest('hex').slice(0, 10) }; imgHash.set(k, h); }
+  return '/img/' + p.id + '/' + i + '?v=' + h.v;
+}
+function resolveImgs(prod, old) {
+  prod.images = prod.images.map(x => { const m = /^\/img\/(\d+)(?:\/(\d+))?/.exec(x); if (!m) return x; if (!old || String(old.id) !== m[1]) return ''; return galleryOf(old)[+(m[2] || 0)] || ''; }).filter(Boolean);
+  prod.image = prod.images[0] || ''; return prod;
+}
+function galleryOf(p) { const g = Array.isArray(p.images) && p.images.length ? p.images : (p.image ? [p.image] : []); return g; }
 function pubProd(p) {
-  if (!p.image || !p.image.startsWith('data:')) return p;
-  let h = imgHash.get(p.id); if (!h || h.len !== p.image.length || h.head !== p.image.slice(-40)) { h = { len: p.image.length, head: p.image.slice(-40), v: crypto.createHash('md5').update(p.image).digest('hex').slice(0, 10) }; imgHash.set(p.id, h); }
-  return { ...p, image: '/img/' + p.id + '?v=' + h.v };
+  const g = galleryOf(p), imgs = g.map((src, i) => imgUrl(p, i, src));
+  return { ...p, images: imgs, image: imgs[0] || '' };
 }
 function send(res, code, obj, headers = {}) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
@@ -76,7 +86,7 @@ function send(res, code, obj, headers = {}) {
 }
 function body(req) {
   return new Promise((ok, no) => {
-    let s = ''; req.on('data', c => { s += c; if (s.length > 6e6) { no(new Error('كبير')); req.destroy(); } });
+    let s = ''; req.on('data', c => { s += c; if (s.length > 40e6) { no(new Error('كبير')); req.destroy(); } });
     req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('بيانات غير صالحة')); } });
   });
 }
@@ -163,19 +173,23 @@ async function aiAnswer(question, hist, country) {
   if (!r.ok) throw new Error('ai ' + r.status);
   const j = await r.json(); const t = String(j.choices?.[0]?.message?.content || '').trim(); if (!t) throw new Error('empty'); return t.slice(0, 700);
 }
+function offerSlides(o) { return Array.isArray(o.slides) ? o.slides : String(o.text || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' })); }
+function pubOffer(o) { const sl = offerSlides(o).map((x, i) => ({ text: x.text || '', image: imgUrl({ id: 'offer' }, i, x.image || '') })); return { on: !!o.on, title: o.title || '', text: sl.map(x => x.text).join('\n'), image: '', slides: sl }; }
 function getOffer() { return db.offer || { on: true, title: 'عرض لفترة محدودة', text: 'سماعات Reno airpods: أول 3 قطع بـ 690 جنيه فقط بدل 750 جنيه للقطعة', image: '' }; }
 function cleanProduct(b) {
   const name = String(b.name || '').trim(), egBlank = b.price === '' || b.price == null, price = egBlank ? null : Number(b.price), stock = parseInt(b.stock, 10);
   if (!name) throw new Err(400, 'اسم المنتج مطلوب');
   if (!egBlank && (!(price >= 0) || !isFinite(price))) throw new Err(400, 'السعر غير صحيح');
   if (!(stock >= 0)) throw new Err(400, 'الكمية غير صحيحة');
-  const image = String(b.image || '');
-  if (image && !/^(https?:\/\/|data:image\/|\/img\/)/.test(image)) throw new Err(400, 'رابط الصورة غير صحيح');
+  let images = Array.isArray(b.images) ? b.images.map(x => String(x || '')).filter(Boolean) : (b.image ? [String(b.image)] : []);
+  if (images.length > 50) throw new Err(400, 'أقصى عدد صور 50 لكل منتج');
+  for (const im of images) if (!/^(https?:\/\/|data:image\/|\/img\/)/.test(im)) throw new Err(400, 'رابط الصورة غير صحيح');
+  const image = images[0] || '';
   if (egBlank && !Object.values(b.prices || {}).some(v => v !== '' && v != null)) throw new Err(400, 'حط سعر منتج في دولة واحدة على الأقل');
   const prices = {}; for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const raw = (b.prices || {})[c]; if (raw === '' || raw == null) continue; const v = Number(raw); if (!(v > 0) || !isFinite(v) || v > 1e9) throw new Err(400, 'سعر ' + COUNTRIES[c].ar + ' غير صحيح'); prices[c] = Math.round(v * 100) / 100; }
   const catId = catResolve(b.cat) || catResolve(b.category);
   if (b.cat && !catId) throw new Err(400, 'القسم غير صحيح');
-  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, stock, description: String(b.description || '').slice(0, 1000), image, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
@@ -316,11 +330,17 @@ async function api(req, res, url) {
     const rg = {}; for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const arr = (b.regions || {})[c]; if (!Array.isArray(arr)) { rg[c] = regionsOf(c); continue; } if (arr.length > 100) throw new Err(400, 'عدد المناطق كبير'); const seen = new Set(); rg[c] = []; for (const r of arr) { const n = String((r || {}).n || '').trim().slice(0, 60); if (!n && (r || {}).fee === '') continue; if (!n) throw new Err(400, 'اسم المنطقة مطلوب في ' + COUNTRIES[c].ar); const fee = Number(r.fee); if (!Number.isFinite(fee) || fee < 0 || fee > 1e7) throw new Err(400, 'سعر شحن غير صحيح: ' + n); if (seen.has(n)) throw new Err(400, 'منطقة مكررة: ' + n); seen.add(n); rg[c].push({ n, fee: Math.round(fee * 100) / 100 }); } }
     db.shipFees = f; db.regions = rg; save(db); return send(res, 200, { tiers: shipTiers(), countries: Object.fromEntries(Object.keys(COUNTRIES).map(c => [c, { ...COUNTRIES[c], regions: c === 'EG' ? [] : regionsOf(c) }])) });
   }
-  if (m === 'GET' && p === '/api/offer') return send(res, 200, { offer: getOffer() });
+  if (m === 'GET' && p === '/api/offer') return send(res, 200, { offer: pubOffer(getOffer()) });
   if (m === 'PUT' && p === '/api/offer') {
-    need(u, 'admin'); const b = await body(req), image = String(b.image || '');
-    if (image && !/^(https?:\/\/|data:image\/)/.test(image)) throw new Err(400, 'رابط الصورة غير صحيح');
-    db.offer = { on: !!b.on, title: String(b.title || '').trim().slice(0, 80), text: String(b.text || '').trim().slice(0, 300), image }; save(db); return send(res, 200, { offer: db.offer });
+    need(u, 'admin'); const b = await body(req), old = offerSlides(getOffer());
+    if (!Array.isArray(b.slides) || b.slides.length > 30) throw new Err(400, 'بيانات العروض غير صحيحة');
+    const slides = b.slides.map(x => {
+      const text = String((x && x.text) || '').trim().slice(0, 300); let image = String((x && x.image) || '');
+      const m2 = /^\/img\/offer\/(\d+)/.exec(image); if (m2) image = (old[+m2[1]] && old[+m2[1]].image) || '';
+      if (image && !/^(https?:\/\/|data:image\/)/.test(image)) throw new Err(400, 'رابط الصورة غير صحيح');
+      return { text, image };
+    }).filter(x => x.text || x.image);
+    db.offer = { on: !!b.on, title: String(b.title || '').trim().slice(0, 80), text: slides.map(x => x.text).join('\n'), image: '', slides }; save(db); return send(res, 200, { offer: pubOffer(db.offer) });
   }
   if (m === 'GET' && p === '/api/chat') return send(res, 200, { faq: chatFaq(), wa: OWNER_WHATSAPP, ai: !!AI_KEY });
   if (m === 'POST' && p === '/api/chat/ask') {
@@ -345,19 +365,25 @@ async function api(req, res, url) {
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(out);
   }
-  let im = /^\/img\/(\d+)$/.exec(p);
+  let io = /^\/img\/offer\/(\d+)$/.exec(p);
+  if (io && m === 'GET') {
+    const sl = offerSlides(getOffer())[+io[1]], mm = sl && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(sl.image || '');
+    if (!mm) throw new Err(404, 'غير موجود');
+    res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
+  }
+  let im = /^\/img\/(\d+)(?:\/(\d+))?$/.exec(p);
   if (im && m === 'GET') {
-    const pr = db.products.find(x => x.id == im[1]), mm = pr && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(pr.image || '');
+    const pr = db.products.find(x => x.id == im[1]), mm = pr && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(galleryOf(pr)[+(im[2] || 0)] || '');
     if (!mm) throw new Err(404, 'غير موجود');
     res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
   }
   if (m === 'POST' && p === '/api/products') {
-    need(u, 'admin'); const prod = { id: db.nextId++, ...cleanProduct(await body(req)) }; if (prod.image.startsWith('/img/')) prod.image = ''; db.products.push(prod); save(db); return send(res, 201, { product: pubProd(prod) });
+    need(u, 'admin'); const prod = resolveImgs({ id: db.nextId++, ...cleanProduct(await body(req)) }, null); db.products.push(prod); save(db); return send(res, 201, { product: pubProd(prod) });
   }
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const i = db.products.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'المنتج مش موجود');
-    const old = db.products[i]; db.products[i] = { id: old.id, ...cleanProduct(await body(req)) }; if (db.products[i].image.startsWith('/img/')) db.products[i].image = old.image; save(db); return send(res, 200, { product: pubProd(db.products[i]) });
+    const old = db.products[i]; db.products[i] = resolveImgs({ id: old.id, ...cleanProduct(await body(req)) }, old); save(db); return send(res, 200, { product: pubProd(db.products[i]) });
   }
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const n = db.products.length; db.products = db.products.filter(x => x.id != mt[1]);

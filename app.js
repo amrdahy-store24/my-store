@@ -97,10 +97,10 @@ function slGo(n) { const s = document.querySelectorAll('.slider .slide'); if (!s
 function slStart() { clearInterval(slT); const el = document.querySelector('.slider'); if (!el || el.querySelectorAll('.slide').length < 2 || matchMedia('(prefers-reduced-motion:reduce)').matches) return; slT = setInterval(() => { const e = document.querySelector('.slider'); if (!e) { clearInterval(slT); return; } if (e.classList.contains('pz')) return; slGo(slI + 1); }, 5000); }
 let slX = 0;
 function sliderHtml() {
-  const items = offer && offer.on ? String(offer.text || '').split('\n').map(s => s.trim()).filter(Boolean) : [];
+  const items = offer && offer.on ? (offer.slides || String(offer.text || '').split('\n').map(s => s.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).filter(x => x.text || x.image) : [];
   const go = "document.getElementById('prods').scrollIntoView({behavior:'smooth'})";
   const hero = `<section class="slide hero on"><span class="pill">● تشكيلة جديدة وصلت</span><h2>تسوّق <em>أحلى المنتجات</em><br>بسعر وجودة تستاهلها</h2><p>اختار اللي يعجبك، اطلب في دقيقة، والدفع عند الاستلام لحد باب بيتك.</p><button class="cta" onclick="${go}">تصفّح المنتجات ←</button></section>`;
-  const offs = items.map(t => `<section class="slide offer"><span class="pill">${ic('spark', 14)} ${esc(offer.title || 'عرض')}</span><h3>${esc(t)}</h3><button class="cta" onclick="${go}">تسوّق العرض ←</button></section>`).join('');
+  const offs = items.map(t => `<section class="slide offer${t.image ? ' has-img' : ''}"${t.image ? ` style="background-image:linear-gradient(270deg,rgba(10,12,30,.78),rgba(10,12,30,.2)),url('${esc(t.image)}')"` : ''}><span class="pill">${ic('spark', 14)} ${esc(offer.title || 'عرض')}</span>${t.text ? `<h3>${esc(t.text)}</h3>` : ''}<button class="cta" onclick="${go}">تسوّق العرض ←</button></section>`).join('');
   if (!items.length) return `<div class="slider">${hero}</div>`;
   const n = items.length + 1;
   return `<div class="slider" role="region" aria-roledescription="carousel" aria-label="العروض" onmouseenter="this.classList.add('pz')" onmouseleave="this.classList.remove('pz')" onfocusin="this.classList.add('pz')" onfocusout="this.classList.remove('pz')" ontouchstart="slX=event.touches[0].clientX;this.classList.add('pz')" ontouchend="const d=event.changedTouches[0].clientX-slX;if(Math.abs(d)>40)slGo(slI+(d<0?1:-1));setTimeout(()=>this.classList.remove('pz'),3000)"><div class="sl">${hero}${offs}</div><button class="arr nx" aria-label="السابق" onclick="slGo(slI-1)">${'›'}</button><button class="arr pv" aria-label="التالي" onclick="slGo(slI+1)">${'‹'}</button><div class="dots">${Array.from({ length: n }, (_, j) => `<button class="dot${j ? '' : ' on'}" aria-label="شريحة ${j + 1}" onclick="slGo(${j})"></button>`).join('')}</div></div>`;
@@ -155,7 +155,7 @@ function prodView(f, id) {
   const lines = String(p.description || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const specs = lines.filter(l => /^[^:：]{1,30}[:：]\s*\S/.test(l)).map(l => l.split(/[:：]/)), desc = lines.filter(l => !/^[^:：]{1,30}[:：]\s*\S/.test(l));
   const st = p.stock < 1 ? '<span class="stk o">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="stk l">باقي ${p.stock} فقط</span>` : '<span class="stk g">متوفر</span>';
-  $('#app').innerHTML = f + `<a class="back" onclick="go('shop')">→ رجوع للمنتجات</a><div class="pd"><div class="pdi ${p.image ? '' : 'ph'}" style="${imgStyle(p)}">${imgIn(p)}</div>
+  $('#app').innerHTML = f + `<a class="back" onclick="go('shop')">→ رجوع للمنتجات</a><div class="pd">${slider(p)}
   <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : money(cPrice(p)) + '<small>' + sym() + '</small>'}</div>${st}
   ${desc.length ? `<h4>الوصف</h4><p class="pdd">${desc.map(esc).join('<br>')}</p>` : ''}
   ${specs.length ? `<h4>المواصفات</h4><table class="spec">${specs.map(r => `<tr><th>${esc(r[0].trim())}</th><td>${esc(r.slice(1).join(':').trim())}</td></tr>`).join('')}</table>` : ''}
@@ -298,7 +298,7 @@ async function ordersView(f) {
 let editing = null, catSel = '';
 async function adminView(f, tab) {
   if (!me || me.role !== 'admin') return go('login');
-  const { orders } = await api('/api/orders'); const { users } = await api('/api/users'); const e = editing || {}; catSel = editing ? (editing.cat || '') : '';
+  const { orders } = await api('/api/orders'); const { users } = await api('/api/users'); const e = editing || {}; catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
   const revText = Object.entries(orders.filter(o => o.status !== 'ملغي').reduce((m, o) => { const k = o.sym || 'ج.م'; m[k] = (m[k] || 0) + Number(o.total); return m; }, {})).map(([k, v]) => money(v) + ' ' + k).join(' + ') || '0';
   const rev = orders.filter(o => o.status !== 'ملغي').reduce((s, o) => s + Number(o.total), 0);
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">لوحة التحكم</h2><div class="stats"><div class="stat"><span>المنتجات</span><b>${products.length}</b></div><div class="stat"><span>الطلبات</span><b>${orders.length}</b></div>
@@ -306,11 +306,11 @@ async function adminView(f, tab) {
   <div class="adm"><div class="panel"><h2>${editing ? 'تعديل منتج' : 'إضافة منتج'}</h2><div id="m"></div>
   <label>الاسم</label><input id="n" value="${esc(e.name)}"><p class="small">اختار الدول اللي هتبيع فيها المنتج واكتب السعر بعملة كل دولة. المنتج مش هيظهر في أي دولة مش متعلّم عليها.</p>${['EG', 'SA', 'AE', 'IQ', 'OM'].map(c => { const v = c === 'EG' ? e.price : (e.prices || {})[c], on = v != null && v !== ''; return `<div class="cnr" style="margin:8px 0"><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="on_${c}" ${on ? 'checked' : ''} onchange="$('#${c === 'EG' ? 'pr' : 'pr_' + c}').style.display=this.checked?'':'none'" style="width:auto"> ${CNT[c].ar} (${CNT[c].sym})</label><input id="${c === 'EG' ? 'pr' : 'pr_' + c}" type="number" min="0" step="0.01" placeholder="السعر بـ${CNT[c].sym}" value="${on ? v : ''}" style="${on ? '' : 'display:none'}"></div>`; }).join('')}
   <label>القسم</label><button type="button" class="catfield${catSel ? ' has' : ''}" id="cgbtn" onclick="openCat()"><span>${catSel ? esc(catPath(catSel)) : 'اختار القسم من القائمة'}</span></button><input type="hidden" id="cg" value="${esc(catSel)}"><p class="small">اختار القسم عشان المنتج يظهر تحت القسم الصح في المتجر.</p><label>الكمية المتاحة</label><input id="st" type="number" min="0" value="${e.stock ?? ''}"><label>الوصف</label><textarea id="d" rows="3">${esc(e.description)}</textarea>
-  <label>صورة المنتج (اختياري - ارفع صورة أو حط رابط)</label><input id="img" value="${esc(e.image && !e.image.startsWith('data:') && !e.image.startsWith('/img/') ? e.image : '')}" placeholder="https://..."><input type="file" id="file" accept="image/*">
+  <label>صور المنتج (ضيف عدد ما تحب من الصور، الأولى هي الغلاف)</label><div class="gal" id="gal"></div><input type="file" id="file" accept="image/*" multiple onchange="addFiles(this)" style="display:none"><div class="row" style="margin:8px 0"><button type="button" class="btn gray" onclick="$('#file').click()">＋ إضافة صور من الجهاز</button></div><div class="row"><input id="img" placeholder="أو الصق رابط صورة https://..." style="flex:1"><button type="button" class="btn gray" onclick="addUrl()">إضافة الرابط</button></div>
   <div class="row"><button class="btn" onclick="saveProd()">${editing ? 'حفظ التعديل' : '＋ إضافة المنتج'}</button>${editing ? '<button class="btn gray" onclick="editing=null;go(\'admin\')">إلغاء</button>' : ''}</div></div>
   <div><div class="panel"><h2>شرائح العروض (السلايدر أعلى الصفحة الرئيسية)</h2><div id="om"></div>
   <label class="chk"><input type="checkbox" id="on" ${offer && offer.on ? 'checked' : ''}> ظاهر في الصفحة الرئيسية</label>
-  <label>عنوان صغير فوق كل عرض (اختياري، مثلاً: عرض)</label><input id="ot" value="${esc(offer && offer.title)}"><label>نص العروض (كل سطر عرض = شريحة منفصلة في السلايدر)</label><textarea id="ox" rows="4">${esc(offer && offer.text)}</textarea>
+  <label>عنوان صغير فوق كل عرض (اختياري، مثلاً: عرض)</label><input id="ot" value="${esc(offer && offer.title)}"><label>شرائح العروض (كل شريحة: نص + صورة اختيارية)</label><div id="osl"></div><div class="row" style="margin:8px 0"><button type="button" class="btn gray" onclick="slAdd()">＋ إضافة شريحة</button></div>
   
   <button class="btn" onclick="saveOffer()">حفظ العرض</button></div>
   <div class="panel"><h2>المنتجات (${products.length})</h2>${products.map(p => `<div class="pr"><div class="im" style="${imgStyle(p)}">${imgIn(p)}</div><div><b>${esc(p.name)}</b><div class="sm">${p.cat ? esc(catPath(p.cat)) + ' • ' : ''}${['EG', ...Object.keys(p.prices || {})].filter(c => c !== 'EG' || p.price != null).map(c => CNT[c].ar).join('، ')} • الكمية ${p.stock}</div></div>
@@ -319,16 +319,21 @@ async function adminView(f, tab) {
   <div class="row"><button class="btn red" onclick="delUser(${x.id},'${esc(x.username)}')">حذف</button><button class="btn gray" onclick="resetUser(${x.id},'${esc(x.username)}','${esc(x.phone)}')">باسورد مؤقت</button></div></div>`).join('') || '<div class="empty">لسه مفيش عملاء.</div>'}</div>
   <div class="panel"><h2>الطلبات (${orders.length})</h2>${orders.map(o => `<div class="ord"><div class="h"><b>#${o.id} • ${esc(o.username)}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div><div class="small">${money(o.total)} ج.م • ${esc(o.phone)} • ${esc(o.address)}</div><div>${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div>
   <select onchange="setStatus(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="btn red" id="do${o.id}" style="${o.status === 'ملغي' ? '' : 'display:none'}" onclick="delOrder(${o.id})">مسح الطلب</button></div>`).join('') || '<div class="empty">مفيش طلبات.</div>'}</div></div></div>`;
+  drawGal(); drawSl();
 }
+let osl = [];
+function drawSl() { const g = document.getElementById('osl'); if (!g) return; g.innerHTML = osl.length ? osl.map((x, i) => `<div class="osr"><div class="osn">شريحة ${i + 1}</div><textarea rows="2" placeholder="نص العرض" oninput="osl[${i}].text=this.value">${esc(x.text)}</textarea><div class="osi">${x.image ? `<div class="gt cv"><img src="${esc(x.image)}" alt=""></div>` : ''}<input type="file" id="osf${i}" accept="image/*" style="display:none" onchange="slImg(${i},this)"><button type="button" class="btn gray" onclick="$('#osf${i}').click()">${x.image ? 'تغيير الصورة' : '＋ صورة'}</button>${x.image ? `<button type="button" class="btn gray" onclick="osl[${i}].image='';drawSl()">شيل الصورة</button>` : ''}<button type="button" class="btn red" onclick="osl.splice(${i},1);drawSl()">حذف الشريحة</button></div></div>`).join('') : '<p class="small">مفيش شرائح عروض. اضغط إضافة شريحة.</p>'; }
+function slAdd() { if (osl.length >= 30) return alert('أقصى عدد 30 شريحة'); osl.push({ text: '', image: '' }); drawSl(); }
+async function slImg(i, inp) { const f = inp.files[0]; inp.value = ''; if (!f) return; try { osl[i].image = await readFile(f, 1400); drawSl(); } catch (e) { alert('صورة غير صالحة'); } }
 async function saveOffer() {
-  try { const image = '';
-    await api('/api/offer', 'PUT', { on: $('#on').checked, title: $('#ot').value, text: $('#ox').value, image }); flash = msg('اتحفظ العرض ✓', 'ok'); go('admin');
+  try {
+    await api('/api/offer', 'PUT', { on: $('#on').checked, title: $('#ot').value, slides: osl.map(x => ({ text: x.text, image: x.image })) }); flash = msg('اتحفظ العرض ✓', 'ok'); go('admin');
   } catch (e) { $('#om').innerHTML = msg(e.message); }
 }
 function editProd(id) { editing = products.find(p => p.id === id); go('admin'); scrollTo(0, 0); }
 async function delProd(id) { if (!confirm('متأكد إنك عايز تحذف المنتج؟')) return; try { await api('/api/products/' + id, 'DELETE'); flash = msg('اتحذف ✓', 'ok'); } catch (e) { flash = msg(e.message); } go('admin'); }
 async function setStatus(id, s) { try { await api(`/api/orders/${id}/status`, 'PUT', { status: s }); const b = $('#do' + id); if (b) b.style.display = s === 'ملغي' ? '' : 'none'; } catch (e) { alert(e.message); } }
-function readFile(f) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 600 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .8)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
+function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
 function openCat(top) {
   const old = document.getElementById('catsheet'); if (old) old.remove();
   const c = top ? CATS.find(x => x.id === top) : null;
@@ -340,13 +345,34 @@ function openCat(top) {
 }
 function closeCat() { const e = document.getElementById('catsheet'); if (e) e.remove(); }
 function pickCat(id) { catSel = id; closeCat(); const b = document.getElementById('cgbtn'), h = document.getElementById('cg'); if (h) h.value = id; if (b) { b.innerHTML = `<span>${esc(catPath(id))}</span>`; b.classList.add('has'); } }
+let gal = [];
+function slider(p) {
+  const im = p.images && p.images.length ? p.images : (p.image ? [p.image] : []);
+  if (!im.length) return `<div class="pdi ph" style="${imgStyle(p)}">${imgIn(p)}</div>`;
+  const multi = im.length > 1;
+  return `<div class="gl" id="gl"><div class="gl-main"><div class="gl-track" id="gltr" onscroll="glSync()">${im.map((u, i) => `<div class="gl-s" onclick="glZoom(${i})"><img src="${esc(u)}" alt="${esc(p.name)}" ${i ? 'loading="lazy"' : ''}></div>`).join('')}</div>${multi ? `<button class="gl-n gl-p" onclick="glGo(1)" aria-label="التالية">›</button><button class="gl-n gl-x" onclick="glGo(-1)" aria-label="السابقة">‹</button><span class="gl-c" dir="ltr" id="glc">1 / ${im.length}</span>` : ''}</div>${multi ? `<div class="gl-th" id="glth">${im.map((u, i) => `<button class="${i ? '' : 'on'}" onclick="glTo(${i})"><img src="${esc(u)}" alt=""></button>`).join('')}</div>` : ''}</div>`;
+}
+window.GL_IM = [];
+function glIdx() { const t = $('#gltr'); if (!t) return 0; const w = t.clientWidth; return Math.round(Math.abs(t.scrollLeft) / w); }
+function glTo(i) { const t = $('#gltr'); if (!t) return; const n = t.children.length; i = Math.max(0, Math.min(n - 1, i)); t.scrollTo({ left: (document.dir === 'rtl' || getComputedStyle(t).direction === 'rtl' ? -1 : 1) * i * t.clientWidth, behavior: 'smooth' }); }
+function glGo(d) { glTo(glIdx() + d); }
+function glSync() { const i = glIdx(), c = $('#glc'), n = $('#gltr').children.length; if (c) c.textContent = (i + 1) + ' / ' + n; document.querySelectorAll('#glth button').forEach((b, k) => b.classList.toggle('on', k === i)); const a = document.querySelector('#glth button.on'); if (a) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+function glZoom(i) {
+  const t = $('#gltr'); const urls = [...t.querySelectorAll('img')].map(x => x.src); let k = i;
+  const o = document.createElement('div'); o.className = 'lb'; const draw = () => { o.innerHTML = `<button class="lbx" aria-label="إغلاق">✕</button>${urls.length > 1 ? '<button class="lbn lbp">›</button><button class="lbn lbq">‹</button>' : ''}<img src="${urls[k]}" alt=""><span class="gl-c" dir="ltr">${k + 1} / ${urls.length}</span>`; o.querySelector('.lbx').onclick = e => { e.stopPropagation(); o.remove(); }; const p = o.querySelector('.lbp'), q = o.querySelector('.lbq'); if (p) { p.onclick = e => { e.stopPropagation(); k = (k + 1) % urls.length; draw(); }; q.onclick = e => { e.stopPropagation(); k = (k - 1 + urls.length) % urls.length; draw(); }; } };
+  o.onclick = e => { if (e.target === o) o.remove(); }; draw(); document.body.appendChild(o);
+}
+function drawGal() { const g = document.getElementById('gal'); if (!g) return; g.innerHTML = gal.length ? gal.map((u, i) => `<div class="gt${i ? '' : ' cv'}"><img src="${esc(u)}" alt=""><button type="button" class="gx" onclick="galDel(${i})" aria-label="حذف">✕</button>${i ? `<button type="button" class="gc" onclick="galCover(${i})">غلاف</button>` : '<span class="gc">الغلاف</span>'}</div>`).join('') : '<p class="small">لسه مفيش صور.</p>'; }
+function galDel(i) { gal.splice(i, 1); drawGal(); }
+function galCover(i) { gal.unshift(gal.splice(i, 1)[0]); drawGal(); }
+function addUrl() { const v = $('#img').value.trim(); if (!v) return; if (!/^https?:\/\//.test(v)) return alert('الرابط لازم يبدأ بـ https://'); if (gal.length >= 50) return alert('أقصى عدد 50 صورة'); gal.push(v); $('#img').value = ''; drawGal(); }
+async function addFiles(inp) { const fs = [...inp.files]; inp.value = ''; for (const f of fs) { if (gal.length >= 50) { alert('أقصى عدد 50 صورة'); break; } try { gal.push(await readFile(f)); } catch (e) { alert('صورة غير صالحة'); } } drawGal(); }
 async function saveProd() {
   try {
-    let image = $('#img').value.trim(); const file = $('#file').files[0];
-    if (file) image = await readFile(file); else if (!image && editing && (editing.image.startsWith('data:') || editing.image.startsWith('/img/'))) image = editing.image;
+    const pend = $('#img').value.trim(); if (pend) addUrl();
     for (const c of ['EG', 'SA', 'AE', 'IQ', 'OM']) if ($('#on_' + c).checked && !(+$('#' + (c === 'EG' ? 'pr' : 'pr_' + c)).value > 0)) throw new Error('اكتب سعر المنتج في ' + CNT[c].ar);
     if (!$('#cg').value) throw new Error('اختار القسم من القائمة');
-    const data = { name: $('#n').value, price: $('#on_EG').checked ? $('#pr').value : '', prices: Object.fromEntries(['SA', 'AE', 'IQ', 'OM'].map(c => [c, $('#on_' + c).checked ? ($('#pr_' + c).value || '') : ''])), stock: $('#st').value, description: $('#d').value, image, cat: $('#cg').value };
+    const data = { name: $('#n').value, price: $('#on_EG').checked ? $('#pr').value : '', prices: Object.fromEntries(['SA', 'AE', 'IQ', 'OM'].map(c => [c, $('#on_' + c).checked ? ($('#pr_' + c).value || '') : ''])), stock: $('#st').value, description: $('#d').value, images: gal.slice(), cat: $('#cg').value };
     if (editing) await api('/api/products/' + editing.id, 'PUT', data); else await api('/api/products', 'POST', data);
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
