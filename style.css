@@ -357,3 +357,16 @@ html[data-theme=dark] .perks .perk i{background:#fff!important}
 .slider .slide .cta,.slider .slide .btn{flex:none;margin-top:auto}
 @media(max-width:640px){.slider .slide{min-height:230px;padding-bottom:44px}.slider .offer h3{font-size:15px}}
 .pw{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:10px;color:rgba(255,255,255,.6);font:600 12px/1 Poppins,Inter,Arial,sans-serif;letter-spacing:.4px;direction:ltr}.pw .ahf{width:20px;height:20px;opacity:.55}
+/* favorites */
+.hb{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;cursor:pointer;color:#fff;font:inherit;-webkit-tap-highlight-color:transparent}
+.card .hb{position:absolute;z-index:3;bottom:8px;inset-inline-end:8px;width:38px;height:38px;border-radius:50%;background:rgba(15,18,40,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:transform .2s,background .2s}
+.card .hb:hover{transform:scale(1.1)}
+.hb svg{fill:transparent;transition:fill .2s,color .2s,transform .2s}
+.hb.on svg{fill:#ff4d6d;color:#ff4d6d}
+.hb.pop2 svg{animation:hbp .4s ease}
+@keyframes hbp{0%{transform:scale(1)}40%{transform:scale(1.45)}100%{transform:scale(1)}}
+.hb.pdh{padding:10px 18px;border-radius:99px;background:var(--card);color:var(--txt,#1b2040);border:1px solid var(--line);font-weight:700;font-size:14px}
+.hb.pdh.on{border-color:#ff4d6d}
+html[data-theme=dark] .hb.pdh{color:#e8ecff}
+.card.fadeout{opacity:0;transform:scale(.94);transition:.25s}
+@media(prefers-reduced-motion:reduce){.hb.pop2 svg{animation:none}}

@@ -8,7 +8,7 @@ async function api(url, method = 'GET', data) {
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(cart));
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0);
 const msg = (t, c = 'err') => `<div class="msg ${c}">${esc(t)}</div>`;
-const P = { home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.6 12.2a1 1 0 001 .8h9.2a1 1 0 001-.8L21 7H6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>', plus: '<circle cx="10" cy="8" r="4"/><path d="M2 21c0-4 3.4-6.5 8-6.5"/><path d="M18 14v6M15 17h6"/>', box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>', out: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>', truck: '<path d="M1 4h13v12H1zM14 8h4l3 3v5h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>', cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v4M18 10v4"/>', shield: '<path d="M12 3l8 3v6c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5L16 9.5"/>', trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>', bag: '<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/>', spark: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>' };
+const P = { heart: '<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.7 4.8 6.2 4.5c2-.2 3.7.8 5.8 3 2.1-2.2 3.8-3.2 5.8-3 3.5.3 5.3 3.9 3.8 7.3C19.5 16.4 12 21 12 21z"/>', home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.6 12.2a1 1 0 001 .8h9.2a1 1 0 001-.8L21 7H6"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>', plus: '<circle cx="10" cy="8" r="4"/><path d="M2 21c0-4 3.4-6.5 8-6.5"/><path d="M18 14v6M15 17h6"/>', box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>', out: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>', truck: '<path d="M1 4h13v12H1zM14 8h4l3 3v5h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>', cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v4M18 10v4"/>', shield: '<path d="M12 3l8 3v6c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5L16 9.5"/>', trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>', bag: '<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/>', spark: '<path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/>', lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>' };
 const ic = (n, z = 20) => `<svg width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 const money = n => Number(n).toLocaleString('en-US');
 const grads = ['#6d5efc,#8b7bff', '#0ea5a4,#34d399', '#f59e0b,#fb7185', '#2563eb,#38bdf8', '#db2777,#f472b6', '#7c3aed,#c084fc'];
@@ -40,7 +40,7 @@ function renderMenu() {
   const row = (ico, t, oc, sub = '') => `<button class="mi" onclick="${oc}"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
   const link = (ico, t, href, sub = '') => `<a class="mi" href="${href}" target="_blank" rel="noopener"><span class="mic">${ic(ico, 20)}</span><span class="mt">${t}${sub ? `<small dir="ltr">${sub}</small>` : ''}</span></a>`;
   const cl = cats();
-  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${me.role === 'customer' ? row('gear', 'حسابي وإعدادات الحماية', "menuGo('settings')") : ''}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
+  const acc = me ? `<div class="mu"><b>${esc(me.username)}</b></div>${row('box', 'طلباتي', "menuGo('orders')")}${row('heart', 'المفضلة', "menuGo('favs')", me.favs && me.favs.length ? me.favs.length + ' منتج' : '')}${me.role === 'customer' ? row('gear', 'حسابي وإعدادات الحماية', "menuGo('settings')") : ''}${me.role === 'admin' ? row('gear', 'لوحة التحكم', "menuGo('admin')") : ''}${row('out', 'تسجيل الخروج', 'closeMenu();logout()')}`
     : `<p class="mhint">سجّل الدخول أو أنشئ حساب</p>${row('user', 'دخول', "menuGo('login')")}${row('plus', 'حساب جديد', "menuGo('register')")}`;
   const el = document.createElement('div'); el.id = 'menu';
   el.innerHTML = `<div class="mov" onclick="closeMenu()"></div><aside class="msh" role="dialog" aria-label="القائمة"><div class="mh">${WM()}<button class="mx" onclick="closeMenu()" aria-label="إغلاق">✕</button></div>
@@ -69,12 +69,13 @@ async function go(v, arg, quiet) {
   const ch = v !== view; view = v; nav(); const f = flash; flash = '';
   if (v === 'shop') return shop(f);
   if (v === 'prod') return prodView(f, arg);
+  if (v === 'favs') return favsView(f);
   if (v === 'cart') return cartView(f);
   if (v === 'login' || v === 'register') return authView(v, f);
   if (v === 'forgot') return forgotView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
-  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(pkPanel);
+  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(favAdminPanel).then(pkPanel);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
 const CATN = {}; CATS.forEach(c => { CATN[c.id] = { id: c.id, name: c.name, parent: '' }; c.children.forEach(s => { CATN[s.id] = { id: s.id, name: s.name, parent: c.id }; }); });
@@ -133,12 +134,33 @@ function showInstallHelp() {
   el.innerHTML = `<div class="mov" onclick="document.getElementById('pwahint').remove()"></div><div class="cpanel" role="dialog" aria-label="تثبيت التطبيق"><div class="ctop"><b>ثبّت تِكمو على شاشتك</b><button class="mx" onclick="document.getElementById('pwahint').remove()" aria-label="إغلاق">✕</button></div><div class="clist">${steps.map((t, i) => `<div class="ci"><span>${i + 1}. ${esc(t)}</span></div>`).join('')}</div></div>`;
   document.body.appendChild(el);
 }
+const isFav = id => !!(me && Array.isArray(me.favs) && me.favs.includes(id));
+const heartBtn = (id, cls = '') => `<button type="button" class="hb${cls ? ' ' + cls : ''}${isFav(id) ? ' on' : ''}" data-id="${id}" aria-pressed="${isFav(id)}" aria-label="المفضلة" onclick="toggleFav(event,${id})"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P.heart}</svg>${cls === 'pdh' ? `<span class="hl">${isFav(id) ? 'اتضاف للمفضلة' : 'أضف للمفضلة'}</span>` : ''}</button>`;
+function paintHearts() { document.querySelectorAll('.hb').forEach(b => { const on = isFav(+b.dataset.id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); const t = b.querySelector('.hl'); if (t) t.textContent = on ? 'اتضاف للمفضلة' : 'أضف للمفضلة'; }); }
+async function toggleFav(e, id) {
+  e.stopPropagation(); e.preventDefault();
+  if (!me) { flash = msg('سجّل دخولك الأول عشان تحفظ المفضلة'); return go('login'); }
+  const old = (me.favs || []).slice(), on = !old.includes(id); me.favs = on ? old.concat(id) : old.filter(x => x !== id); paintHearts();
+  const b = e.currentTarget; if (b && on) { b.classList.remove('pop2'); void b.offsetWidth; b.classList.add('pop2'); }
+  if (view === 'favs' && !on) { const c = document.querySelector('.card[data-id="' + id + '"]'); if (c) { c.classList.add('fadeout'); setTimeout(() => { c.remove(); if (!document.querySelector('.grid .card')) favsView(''); else { const n = $('#fvn'); if (n) n.textContent = me.favs.length; } }, 250); } }
+  try { const r = await api('/api/favs', 'POST', { id, on }); me.favs = r.favs; } catch (er) { me.favs = old; paintHearts(); }
+}
+function favsView(f) {
+  if (!me) { flash = msg('سجّل دخولك الأول'); return go('login'); }
+  const l = products.filter(p => vis(p) && isFav(p.id));
+  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${ic('heart', 22)} المفضلة <small class="small">(<span id="fvn">${l.length}</span>)</small></h2>` + (l.length ? `<div class="grid">${l.map(cardHtml).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('heart', 56)}</div>لسه مضفتش حاجة للمفضلة. دوس على القلب في أي منتج يعجبك.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="go('shop')">تصفّح المنتجات</button></div></div>`);
+}
+async function favAdminPanel() {
+  const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/favs/stats'); } catch { return; }
+  const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>${ic('heart', 18)} المنتجات المفضّلة عند العملاء (${r.total})</h2>` + (r.stats.length ? r.stats.map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.name)}</b><div class="sm">${x.users.map(u => esc(u.username)).join('، ')}</div></div><span class="st s2">${x.count} ❤</span></div>`).join('') : '<div class="empty">لسه مفيش حد ضاف منتج للمفضلة.</div>'); app.appendChild(d);
+}
+function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}">${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
+  <div class="b"><div class="nm">${esc(p.name)}</div><div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>
+  <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
   slI = 0; setTimeout(slStart, 0); $('#app').innerHTML = f + sliderHtml() + `<div class="perks">${['truck', 'cash', 'shield'].map(k => `<button class="perk" onclick="perkOpen('${k}',this)" aria-haspopup="dialog"><i>${ic(PK[k].i, 26)}</i><b>${chL(PK[k].a, PK[k].e)}</b></button>`).join('')}</div>
   ${installCard()}<div class="sh" id="prods"><h3>المنتجات<span>${pv().length} منتج</span></h3><div class="search"><input id="q" placeholder="ابحث عن منتج..." oninput="filt()"></div></div><div id="chips">${chipHtml()}</div>` +
-  (pv().length ? `<div class="grid">${pv().map(p => `<div class="card" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}">${imgIn(p)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
-  <div class="b"><div class="nm">${esc(p.name)}</div><div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>
-  <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('bag', 56)}</div>مفيش منتجات حاليًا، ارجع قريب.</div>`);
+  (pv().length ? `<div class="grid">${pv().map(cardHtml).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('bag', 56)}</div>مفيش منتجات حاليًا، ارجع قريب.</div>`);
   if (cat) filt();
 }
 let after = null;
@@ -157,7 +179,7 @@ function prodView(f, id) {
   const specs = lines.filter(l => /^[^:：]{1,30}[:：]\s*\S/.test(l)).map(l => l.split(/[:：]/)), desc = lines.filter(l => !/^[^:：]{1,30}[:：]\s*\S/.test(l));
   const st = p.stock < 1 ? '<span class="stk o">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="stk l">باقي ${p.stock} فقط</span>` : '<span class="stk g">متوفر</span>';
   $('#app').innerHTML = f + `<a class="back" onclick="go('shop')">→ رجوع للمنتجات</a><div class="pd">${slider(p)}
-  <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : priceHtml(p) + (cHasOff(p) ? `<span class="pdoff">-${cPct(p)}%</span>` : '')}</div>${st}
+  <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : priceHtml(p) + (cHasOff(p) ? `<span class="pdoff">-${cPct(p)}%</span>` : '')}</div>${st}<div style="margin:10px 0">${heartBtn(p.id, 'pdh')}</div>
   ${desc.length ? `<h4>الوصف</h4><p class="pdd">${desc.map(esc).join('<br>')}</p>` : ''}
   ${specs.length ? `<h4>المواصفات</h4><table class="spec">${specs.map(r => `<tr><th>${esc(r[0].trim())}</th><td>${esc(r.slice(1).join(':').trim())}</td></tr>`).join('')}</table>` : ''}
   <div class="cod" style="margin:14px 0">${ic('cash', 18)} الدفع عند الاستلام</div>

@@ -96,7 +96,7 @@ function getUser(req) {
   const id = m && sessions.get(m[1]);
   return id ? db.users.find(u => u.id === id) : null;
 }
-const pub = u => u && { id: u.id, username: u.username, role: u.role, status: u.status || 'active', phone: u.phone || '', country: u.country || 'EG' };
+const pub = u => u && { id: u.id, username: u.username, role: u.role, status: u.status || 'active', phone: u.phone || '', country: u.country || 'EG', favs: Array.isArray(u.favs) ? u.favs : [] };
 function normPhone(v) { let x = String(v || '').replace(/[\s\-()]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); if (x.startsWith('+20')) x = '0' + x.slice(3); else if (x.startsWith('0020')) x = '0' + x.slice(4); return /^\+\d{8,15}$/.test(x) ? x : /^01[0125]\d{8}$/.test(x) ? x : ''; }
 class Err extends Error { constructor(code, msg, extra) { super(msg); this.code = code; if (extra) this.extra = extra; } }
 function need(u, role) { if (!u) throw new Err(401, 'سجّل دخولك الأول'); if (role && u.role !== role) throw new Err(403, 'غير مسموح'); }
@@ -401,6 +401,18 @@ async function api(req, res, url) {
   }
   if (m === 'GET' && p === '/api/categories') return send(res, 200, { categories: CATEGORIES });
   if (m === 'GET' && p === '/api/config') return send(res, 200, { ownerWhatsapp: OWNER_WHATSAPP });
+  if (m === 'POST' && p === '/api/favs') {
+    need(u); const b = await body(req), id = Number(b.id); if (!db.products.some(x => x.id === id)) throw new Err(404, 'المنتج مش موجود');
+    const f = Array.isArray(u.favs) ? u.favs : []; const has = f.includes(id), on = b.on === undefined ? !has : !!b.on;
+    if (on && !has) f.push(id); else if (!on && has) f.splice(f.indexOf(id), 1);
+    u.favs = f; save(db); return send(res, 200, { favs: f });
+  }
+  if (m === 'GET' && p === '/api/favs/stats') {
+    need(u, 'admin'); const by = {};
+    for (const x of db.users) for (const id of (x.favs || [])) (by[id] = by[id] || []).push({ username: x.username, phone: x.phone || '' });
+    const list = db.products.filter(pr => by[pr.id]).map(pr => ({ id: pr.id, name: pr.name, count: by[pr.id].length, users: by[pr.id] })).sort((a, b) => b.count - a.count);
+    return send(res, 200, { stats: list, total: list.reduce((n, x) => n + x.count, 0) });
+  }
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: pub(u) });
   if (m === 'GET' && p === '/api/products') {
     const qs = new URL(req.url, 'http://x').searchParams, cty = cc(qs.get('c')) || 'EG', allp = qs.get('all') === '1' && u && u.role === 'admin';
