@@ -3,7 +3,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let me = null, offer = null, cat = '', products = [], cart = JSON.parse(localStorage.getItem('cart') || '[]'), flash = '';
 async function api(url, method = 'GET', data) {
   const r = await fetch(url, { method, headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } return j;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } if (method !== 'GET' && url !== '/api/hit') clearDrafts(); return j;
 }
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(cart));
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0);
@@ -70,9 +70,52 @@ window.addEventListener('popstate', e => {
   if (s.g) { if (Date.now() < exitArm) { exitArm = 0; return history.back(); } exitArm = Date.now() + 2500; history.pushState({ v: 'shop' }, ''); exitToast(); return go('shop', undefined, true, true); }
   if (s.v) { closeMenu(); const cs = document.getElementById('catsheet'); if (cs) cs.remove(); go(s.v, s.arg, false, true); }
 });
+
+// ---- keep the place and typed text across refresh, and show changes live ----
+const SS = { get(k) { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } }, set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+try { history.scrollRestoration = 'manual'; } catch {}
+let drafts = SS.get('tk_dr') || {};
+function clearDrafts() { for (const k of Object.keys(drafts)) if (!/:q$/.test(k)) delete drafts[k]; SS.set('tk_dr', drafts); }
+function saveState() { SS.set('tk_st', { v: view, a: curArg, y: Math.round(scrollY), c: cat, e: editing ? editing.id : null }); }
+function goodField(el) { return el && el.id && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(password|file|hidden)$/.test(el.type) && el.id !== 'cp' && !el.closest('.odm,.lb'); }
+function recDraft(e) { const el = e.target; if (!goodField(el)) return; drafts[view + ':' + el.id] = el.type === 'checkbox' || el.type === 'radio' ? { c: el.checked } : { v: el.value }; SS.set('tk_dr', drafts); }
+document.addEventListener('input', recDraft, true); document.addEventListener('change', recDraft, true);
+function applyDrafts() {
+  const ks = Object.keys(drafts).filter(k => k.startsWith(view + ':')); const els = ks.map(k => [k, document.getElementById(k.slice(view.length + 1))]).filter(x => goodField(x[1]));
+  els.sort((a, b) => (/^(checkbox|radio)$/.test(b[1].type) || b[1].tagName === 'SELECT' ? 1 : 0) - (/^(checkbox|radio)$/.test(a[1].type) || a[1].tagName === 'SELECT' ? 1 : 0));
+  for (const [k, el] of els) { const d = drafts[k]; if ('c' in d) { if (el.checked !== d.c) { el.checked = d.c; el.dispatchEvent(new Event('change', { bubbles: true })); } } else if (el.value !== d.v) { el.value = d.v; el.dispatchEvent(new Event('input', { bubbles: true })); } }
+}
+async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} return r; }
+let scT; addEventListener('scroll', () => { clearTimeout(scT); scT = setTimeout(saveState, 250); }, { passive: true }); addEventListener('pagehide', saveState);
+const OVL = '#menu,#catsheet,.odm,.lb,#pksh,#pkpromo,#ordm,#cxm,#vism,.pksh';
+let liveRev = null, liveBusy = false, livePend = false, sigs = {};
+async function liveSigs() {
+  await loadData().catch(() => {});
+  const o = { d: JSON.stringify([products, offer]) };
+  if (me) { const r = await api('/api/orders').catch(() => null); o.o = JSON.stringify(r); if (me.role === 'admin') { const u = await api('/api/users').catch(() => null); o.u = JSON.stringify(u); } }
+  return o;
+}
+function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'فيه تحديث جديد، دوس عشان يظهر'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = () => { livePill(false); liveRender(); }; document.body.appendChild(p); }
+async function liveRender() { const y = scrollY; if (view === 'prod' && !products.some(p => p.id === curArg && vis(p))) await go('shop', undefined, true); else await go(view, curArg, true); scrollTo(0, y); }
+async function liveApply(force) {
+  const n = await liveSigs(); const dch = n.d !== sigs.d, och = n.o !== sigs.o || n.u !== sigs.u; sigs = n;
+  const aff = view === 'admin' ? (dch || och) : ['shop', 'prod', 'cart', 'favs'].includes(view) ? dch : view === 'orders' ? och || dch : false;
+  if (!aff && !livePend) return; livePend = true;
+  const busy = document.querySelector(OVL) || document.activeElement?.matches?.('input,textarea,select');
+  const dirty = view === 'admin' && (editing || Object.keys(drafts).some(k => k.startsWith('admin:')));
+  if (busy) return;
+  if (dirty) { livePill(true); livePend = false; return; }
+  livePend = false; await liveRender();
+}
+async function liveTick() {
+  if (document.hidden || liveBusy || !dataAt) return; liveBusy = true;
+  try { const r = await (await fetch('/api/rev', { cache: 'no-store' })).json();
+    if (liveRev === null) { liveRev = r.rev; sigs = await liveSigs(); } else if (r.rev !== liveRev || livePend) { liveRev = r.rev; await liveApply(); } } catch {} finally { liveBusy = false; }
+}
+setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
 let repNext = false;
 const goR = (v, a) => { repNext = true; return go(v, a); };
-async function go(v, arg, quiet, pop) {
+async function go0(v, arg, quiet, pop) {
   const rp = repNext; repNext = false;
   if (rp && histOn && !pop) { try { history.replaceState({ v }, ''); } catch (e) {} }
   else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, ''); } catch (e) {} }
@@ -495,7 +538,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); go('shop'); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: 'shop' }, ''); histOn = true; } catch (e) {} if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
+(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } await go(v0, a0, true); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;

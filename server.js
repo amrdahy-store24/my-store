@@ -36,7 +36,9 @@ function load(stored) {
 const hitRate = new Map(); setInterval(() => { const n = Date.now(); for (const [k, v] of hitRate) if (!v.some(t => n - t < 3600000)) hitRate.delete(k); }, 3600000).unref();
 const cairoDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 let pool = null, chain = Promise.resolve();
+let REV = Date.now();
 function save(db) {
+  REV++;
   if (pool) { const j = JSON.stringify(db); chain = chain.then(() => pool.query("INSERT INTO store(id,data) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=$1", [j])).catch(e => console.error('DB save failed', e.message)); return; }
   fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db, null, 1)); fs.renameSync(DB_FILE + '.tmp', DB_FILE);
 }
@@ -433,6 +435,7 @@ async function api(req, res, url) {
     const list = db.products.filter(pr => by[pr.id]).map(pr => ({ id: pr.id, name: pr.name, count: by[pr.id].length, users: by[pr.id] })).sort((a, b) => b.count - a.count);
     return send(res, 200, { stats: list, total: list.reduce((n, x) => n + x.count, 0) });
   }
+  if (m === 'GET' && p === '/api/rev') { res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { rev: REV }); }
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: pub(u) });
   if (m === 'GET' && p === '/api/products') {
     const qs = new URL(req.url, 'http://x').searchParams, cty = cc(qs.get('c')) || 'EG', allp = qs.get('all') === '1' && u && u.role === 'admin';
