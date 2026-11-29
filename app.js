@@ -87,7 +87,7 @@ async function go(v, arg, quiet, pop) {
   if (v === 'forgot') return forgotView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
-  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(favAdminPanel).then(pkPanel);
+  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
 const CATN = {}; CATS.forEach(c => { CATN[c.id] = { id: c.id, name: c.name, parent: '' }; c.children.forEach(s => { CATN[s.id] = { id: s.id, name: s.name, parent: c.id }; }); });
@@ -121,7 +121,10 @@ function sliderHtml() {
 }
 let inst = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); inst = e; repaintInstall(); });
-addEventListener('appinstalled', () => { inst = null; try { localStorage.setItem('pwaHide', '1'); } catch {} repaintInstall(); });
+const VID = (() => { try { let v = localStorage.getItem('vid'); if (!/^[a-f0-9]{32}$/.test(v || '')) { v = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join(''); localStorage.setItem('vid', v); } return v; } catch { return ''; } })();
+function hit(x) { if (!VID) return; try { fetch('/api/hit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ vid: VID }, x || {})), keepalive: true }).catch(() => {}); } catch {} }
+try { if (!sessionStorage.getItem('hit')) { sessionStorage.setItem('hit', '1'); setTimeout(() => hit(matchMedia('(display-mode: standalone)').matches || navigator.standalone ? { standalone: 1 } : {}), 1500); } } catch {}
+addEventListener('appinstalled', () => { hit({ installed: 1 }); inst = null; try { localStorage.setItem('pwaHide', '1'); } catch {} repaintInstall(); });
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const pwaHidden = () => { try { return localStorage.getItem('pwaHide') === '1'; } catch { return false; } };
@@ -161,6 +164,12 @@ function favsView(f) {
   if (!me) { flash = msg('سجّل دخولك الأول'); return goR('login'); }
   const l = products.filter(p => vis(p) && isFav(p.id));
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${ic('heart', 22)} المفضلة <small class="small">(<span id="fvn">${l.length}</span>)</small></h2>` + (l.length ? `<div class="grid">${l.map(cardHtml).join('')}</div>` : `<div class="panel empty"><div class="e">${ic('heart', 56)}</div>لسه مضفتش حاجة للمفضلة. دوس على القلب في أي منتج يعجبك.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="go('shop')">تصفّح المنتجات</button></div></div>`);
+}
+async function visAdminPanel() {
+  const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/visits/stats'); } catch { return; }
+  const mx = Math.max(1, ...r.week.map(x => x.n)), dn = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+  const box = (n, l, c) => `<div style="flex:1;min-width:92px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center"><div style="font-size:24px;font-weight:800;color:${c || 'var(--ink)'}">${n}</div><div class="small">${l}</div></div>`;
+  const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>${ic('user', 18)} زوّار المتجر</h2><div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:nowrap">${box(r.today, 'زوّار النهاردة', 'var(--brand)')}${box(r.yesterday, 'امبارح')}${box(r.total, 'إجمالي الزوّار')}</div><div class="row" style="gap:8px;margin-bottom:14px;flex-wrap:nowrap">${box(r.installed, 'نزّلوا المتجر على الموبايل', 'var(--ok)')}${box(r.standalone, 'بيفتحوه من الشاشة الرئيسية')}</div><div style="display:flex;gap:6px;align-items:flex-end;height:90px">${r.week.map(x => `<div style="flex:1;text-align:center"><div class="small" style="font-size:11px">${x.n}</div><div style="height:${Math.max(4, Math.round(x.n / mx * 60))}px;background:linear-gradient(180deg,#7c6cff,#ff9a5a);border-radius:6px"></div><div class="small" style="font-size:11px">${dn[new Date(x.day + 'T12:00:00').getDay()]}</div></div>`).join('')}</div><div class="small" style="margin-top:10px">كل زائر بيتحسب مرة واحدة بكود مجهول، من غير أي بيانات شخصية. آخر 7 أيام.</div>`; const st = app.querySelector(':scope > .stats'); if (st) st.after(d); else app.appendChild(d);
 }
 async function favAdminPanel() {
   const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/favs/stats'); } catch { return; }

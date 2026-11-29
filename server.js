@@ -33,6 +33,8 @@ function load(stored) {
     orders: [] };
   save(db); return db;
 }
+const hitRate = new Map(); setInterval(() => { const n = Date.now(); for (const [k, v] of hitRate) if (!v.some(t => n - t < 3600000)) hitRate.delete(k); }, 3600000).unref();
+const cairoDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 let pool = null, chain = Promise.resolve();
 function save(db) {
   if (pool) { const j = JSON.stringify(db); chain = chain.then(() => pool.query("INSERT INTO store(id,data) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET data=$1", [j])).catch(e => console.error('DB save failed', e.message)); return; }
@@ -406,6 +408,24 @@ async function api(req, res, url) {
     const f = Array.isArray(u.favs) ? u.favs : []; const has = f.includes(id), on = b.on === undefined ? !has : !!b.on;
     if (on && !has) f.push(id); else if (!on && has) f.splice(f.indexOf(id), 1);
     u.favs = f; save(db); return send(res, 200, { favs: f });
+  }
+  if (m === 'POST' && p === '/api/hit') {
+    const b = await body(req), ua = String(req.headers['user-agent'] || ''); if (/bot|crawl|spider|slurp|preview|monitor|uptime/i.test(ua) || (u && u.role === 'admin')) return send(res, 200, { ok: true });
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), a = (hitRate.get(ip) || []).filter(t => now - t < 3600000); if (a.length >= 30) return send(res, 200, { ok: true }); a.push(now); hitRate.set(ip, a);
+    const raw = String(b.vid || ''); if (!/^[a-f0-9]{16,32}$/.test(raw)) return send(res, 200, { ok: true });
+    const id = crypto.createHash('sha256').update('v1' + raw).digest('hex').slice(0, 10), V = db.vis = db.vis || { all: {}, n: 0, days: {}, inst: {}, sa: {} }, day = cairoDay(now); let ch = false;
+    if (!V.all[id]) { if (V.n < 50000) V.all[id] = day; V.n++; ch = true; }
+    const d = V.days[day] = V.days[day] || {}; if (!d[id]) { d[id] = 1; ch = true; }
+    if (b.installed && !V.inst[id]) { V.inst[id] = day; ch = true; }
+    if (b.standalone && !V.sa[id]) { V.sa[id] = day; ch = true; }
+    for (const k of Object.keys(V.days)) if (k < cairoDay(now - 40 * 86400000)) { delete V.days[k]; ch = true; }
+    if (ch) saveSoon(); return send(res, 200, { ok: true });
+  }
+  if (m === 'GET' && p === '/api/visits/stats') {
+    need(u, 'admin'); const V = db.vis || { n: 0, days: {}, inst: {}, sa: {} }, now = Date.now(), week = [];
+    for (let i = 6; i >= 0; i--) { const k = cairoDay(now - i * 86400000); week.push({ day: k, n: Object.keys(V.days[k] || {}).length }); }
+    const inst = new Set([...Object.keys(V.inst || {})]), sa = Object.keys(V.sa || {}).filter(x => !inst.has(x)).length;
+    return send(res, 200, { today: week[6].n, yesterday: week[5].n, total: V.n, installed: inst.size, standalone: sa, week });
   }
   if (m === 'GET' && p === '/api/favs/stats') {
     need(u, 'admin'); const by = {};
