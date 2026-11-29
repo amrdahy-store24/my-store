@@ -240,7 +240,7 @@ async function api(req, res, url) {
     if (!ok.length) { addFail(ak); addFail(ik); const er = new Err(401, 'اليوزر أو الباسورد غلط'); if (failCount(ak) >= 3 || failCount(ik) >= 5) er.captchaRequired = true; throw er; }
     fails.delete(ak);
     if (ok.length > 1) throw new Err(409, 'في أكتر من حساب بنفس الاسم والباسورد، سجّل دخول برقم الموبايل بدل الاسم');
-    if (ok[0].role === 'admin' && (ok[0].passkeys || []).length && !pkOff()) { for (const [k, v] of enrollTk) if (v.exp < Date.now()) enrollTk.delete(k); const tk = crypto.randomBytes(24).toString('hex'); enrollTk.set(tk, { userId: ok[0].id, exp: Date.now() + 600000 }); throw new Err(403, 'الجهاز ده مش متسجّل بالبصمة. اضغط «إضافة بصمة على الجهاز ده» تحت، وهنسجّلها على طول.', { passkeyOnly: true, ticket: tk }); }
+    if (ok[0].role === 'admin' && (ok[0].passkeys || []).length && !pkOff()) { for (const [k, v] of enrollTk) if (v.exp < Date.now()) enrollTk.delete(k); const tk = crypto.randomBytes(24).toString('hex'); enrollTk.set(tk, { userId: ok[0].id, exp: Date.now() + 600000 }); throw new Err(403, 'الجهاز ده لسه مش متسجّل. اضغط «تسجيل الجهاز ده» تحت واختار PIN الجهاز أو البصمة أو موبايلك.', { passkeyOnly: true, ticket: tk }); }
     return login(res, ok[0]);
   }
   if (m === 'GET' && p === '/api/passkeys') { need(u); return send(res, 200, { keys: (u.passkeys || []).map(k => ({ id: k.id, name: k.name, createdAt: k.createdAt })), adminOnly: u.role === 'admin' && !pkOff() }); }

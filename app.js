@@ -206,15 +206,15 @@ function authView(v, f) {
   $('#app').innerHTML = `<div class="panel narrow"><div class="ai">${WM('big')}</div><h2>${reg ? 'إنشاء حساب جديد' : 'أهلاً بيك تاني'}</h2><p class="small" style="margin-top:-8px">${reg ? 'سجّل في ثواني وابدأ اطلب' : 'سجّل دخولك عشان تكمل طلباتك'}</p>${f}<div id="m"></div><label>${reg ? 'اسم المستخدم' : 'اسم المستخدم أو رقم الموبايل'}</label><input id="u" autocomplete="username" autocapitalize="none">
   ${reg ? `<label>الدولة</label><select id="cn" onchange="regCountry(this.value)">${cOpts(COUNTRY)}</select><label>رقم الموبايل</label><input id="ph" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}">` : ''}<label>الباسورد</label><input id="p" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"><div id="capw" ${reg ? '' : 'style="display:none"'}><label>كود التحقق (عشان نتأكد إنك مش روبوت)</label><div class="cap" id="cap"></div><input id="cp" onkeydown="if(event.key==='Enter')auth(\'${v}\')" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="اكتب الحروف اللي في الصورة" dir="ltr" style="text-align:center;letter-spacing:3px"></div>
   ${reg ? '' : '<label class="rmb"><input type="checkbox" id="rm"><span>تذكرني</span></label>'}
-  ${reg ? '' : '<button class="btn wide ghost" id="pkb" style="display:none;margin-bottom:8px" onclick="pkLogin()">🔐 الدخول بالبصمة (من غير كود تحقق)</button>'}
-  ${reg ? '' : '<div class="alt" id="enw" style="display:none;margin-bottom:8px"><a onclick="pkEnroll()" style="font-weight:800">➕ إضافة بصمة على الجهاز ده (بكلمة سر الأدمن)</a></div>'}
+  ${reg ? '' : '<button class="btn wide ghost" id="pkb" style="display:none;margin-bottom:8px" onclick="pkLogin()">الدخول بالـ Passkey (بصمة أو PIN الجهاز، من غير كود تحقق)</button>'}
+  ${reg ? '' : '<div class="alt" id="enw" style="display:none;margin-bottom:8px"><a onclick="pkEnroll()" style="font-weight:800">تسجيل الجهاز ده (PIN الكمبيوتر أو بصمة أو موبايلك بـ QR)</a></div>'}
   <button class="btn wide" onclick="auth('${v}')">${reg ? 'إنشاء الحساب' : 'دخول'}</button>
   ${reg ? '' : '<div class="alt" style="margin-top:10px"><a onclick="go(\'forgot\')">نسيت الباسورد؟</a></div>'}
   <div class="alt">${reg ? 'عندك حساب؟ <a onclick="go(\'login\')">سجّل دخول</a>' : 'مش عندك حساب؟ <a onclick="go(\'register\')">أنشئ حساب</a>'}</div></div>`;
   if (reg) loadCap(); else { try { const ru = localStorage.getItem('ru'); if (ru) { $('#u').value = ru; $('#rm').checked = true; setTimeout(() => $('#p') && $('#p').focus(), 50); } } catch {} }
 }
 const pkB = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), pkU = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '==='.slice((s.length + 3) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer; };
-const pkAvail = async () => { try { return !!(window.PublicKeyCredential && navigator.credentials && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } };
+const pkAvail = async () => { try { return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create); } catch { return false; } };
 async function afterLogin(user) {
   me = user; if (me.country && CNT[me.country]) { COUNTRY = me.country; try { localStorage.setItem('country', me.country); } catch {} } CH.hist = []; await loadData().catch(() => {}); flash = msg('أهلاً ' + me.username, 'ok'); const a = after; after = null; if (a && me.role !== 'admin') go(a.v, a.a); else go(me.role === 'admin' ? 'admin' : 'shop');
 }
@@ -239,7 +239,7 @@ async function pkEnroll() {
   try {
     const tk = window.pkTicket || '';
     if (!tk) throw new Error('سجّل دخولك بكلمة السر وكود التحقق الأول، وبعدها اضغط الزرار ده.');
-    if (m) m.innerHTML = msg('بنجهّز الجهاز... اتبع رسالة البصمة من المتصفح', 'ok');
+    if (m) m.innerHTML = msg('بنجهّز الجهاز... اختار من نافذة المتصفح: PIN الجهاز، بصمة، أو موبايلك', 'ok');
     const o = await api('/api/passkey/register/options', 'POST', { ticket: tk });
     const pk = o.publicKey; pk.challenge = pkU(pk.challenge); pk.user.id = pkU(pk.user.id); pk.excludeCredentials = (pk.excludeCredentials || []).map(x => ({ ...x, id: pkU(x.id) }));
     const c = await navigator.credentials.create({ publicKey: pk });
@@ -257,9 +257,9 @@ async function pkPanel() {
   if (!me || !(await pkAvail())) return; const app = $('#app'); if (!app || !['orders', 'admin'].includes(view)) return;
   let r; try { r = await api('/api/passkeys'); } catch { return; }
   const d = document.createElement('div'); d.className = 'panel'; d.id = 'pkpanel';
-  d.innerHTML = `<h2>الدخول بالبصمة</h2><div id="pkm"></div><p class="small">${me.role === 'admin' ? 'كل جهاز بيسجّل بصمته لوحده، وتقدر تسجّل لحد ١٠ أجهزة (موبايلك، موبايل أخوك، الكمبيوتر). عشان تضيف جهاز جديد: افتح المتجر على الجهاز ده، اضغط «دخول»، اكتب يوزر وباسورد الأدمن وكود التحقق، وبعدها اضغط «إضافة بصمة على الجهاز ده». أول ما فيه بصمة متسجلة، دخول الأدمن بيبقى بالبصمة بس.' : 'فعّل البصمة / قفل الشاشة عشان تدخل بسرعة من غير باسورد وكود تحقق.'}</p><p class="small">الأجهزة المسجلة: <b>${r.keys.length}</b>${r.keys.length >= 10 ? ' (وصلت للحد الأقصى، امسح جهاز مش مستخدم)' : ''}</p>` +
+  d.innerHTML = `<h2>الدخول بـ Passkey</h2><div id="pkm"></div><p class="small">${me.role === 'admin' ? 'كل جهاز بيسجّل بصمته لوحده، وتقدر تسجّل لحد ١٠ أجهزة (موبايلك، موبايل أخوك، الكمبيوتر). عشان تضيف جهاز جديد: افتح المتجر على الجهاز ده، اضغط «دخول»، اكتب يوزر وباسورد الأدمن وكود التحقق، وبعدها اضغط «تسجيل الجهاز ده» واختار PIN الجهاز أو البصمة أو موبايلك. أول ما فيه بصمة متسجلة، دخول الأدمن بيبقى بالبصمة بس.' : 'فعّل الـ Passkey (بصمة أو PIN أو قفل الشاشة) عشان تدخل بسرعة من غير باسورد وكود تحقق.'}</p><p class="small">الأجهزة المسجلة: <b>${r.keys.length}</b>${r.keys.length >= 10 ? ' (وصلت للحد الأقصى، امسح جهاز مش مستخدم)' : ''}</p>` +
     r.keys.map(k => `<div class="pkr"><div><b>${esc(k.name)}</b><div class="sm">${new Date(k.createdAt).toLocaleDateString('ar-EG')}</div></div><button class="rm" onclick="pkDel('${esc(k.id)}')">حذف</button></div>`).join('') +
-    `<label>اسم الجهاز</label><input id="pkn" maxlength="40" placeholder="مثلاً: موبايلي"><div class="row"><button class="btn" onclick="pkAdd()">🔐 تفعيل البصمة على الجهاز ده</button></div>`;
+    `<label>اسم الجهاز</label><input id="pkn" maxlength="40" placeholder="مثلاً: موبايلي"><div class="row"><button class="btn" onclick="pkAdd()">تفعيل Passkey على الجهاز ده</button></div>`;
   app.appendChild(d);
 }
 async function auth(v) {
@@ -450,3 +450,11 @@ function cardTap(e, el, id) {
   setTimeout(() => { cardBusy = false; el.classList.remove('tap'); s.remove(); openProd(id); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 260);
 }
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
+/* show-password eye on every password field */
+(function () {
+  const EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6b7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>', OFF = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#6d5efc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
+  function wrap(i) { if (i.dataset.eye) return; i.dataset.eye = '1'; const w = document.createElement('div'); w.className = 'pwwrap'; i.parentNode.insertBefore(w, i); w.appendChild(i); const b = document.createElement('button'); b.type = 'button'; b.className = 'pweye'; b.setAttribute('aria-label', 'إظهار كلمة المرور'); b.innerHTML = EYE; b.onclick = () => { const sh = i.type === 'password'; i.type = sh ? 'text' : 'password'; b.innerHTML = sh ? OFF : EYE; b.setAttribute('aria-label', sh ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'); }; w.appendChild(b); }
+  function scan() { document.querySelectorAll('input[type=password]').forEach(wrap); }
+  new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true }); scan();
+})();
