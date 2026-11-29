@@ -334,3 +334,13 @@ html[data-theme=dark] .pkr .rm{background:#1a2243;border-color:#2a3358}
 @media(min-width:641px){.slider .hero h2{font-size:clamp(19px,2.7vw,28px)}}
 
 .brand .ah{width:26px;height:26px;flex:none;opacity:.55;margin-inline:-2px 2px;filter:saturate(.9);transition:opacity .2s}.brand:hover .ah{opacity:.85}@media(max-width:640px){.brand .ah{width:22px;height:22px}}
+/* colored feature cards */
+.perks .perk{border:0!important;color:#fff!important;box-shadow:0 14px 26px -14px var(--pc,#6d3ce0)!important;background:var(--pg)!important}
+.perks .perk:nth-child(1){--pg:linear-gradient(135deg,#5b45e8,#8b5cf6);--pc:#6d3ce0;--pi:#6d3ce0}
+.perks .perk:nth-child(2){--pg:linear-gradient(135deg,#ff8a4c,#f0527a);--pc:#f0527a;--pi:#e8523f}
+.perks .perk:nth-child(3){--pg:linear-gradient(135deg,#7c6cff,#ff9a5a);--pc:#a86cc0;--pi:#8a4fd0}
+.perks .perk:before{display:none!important}
+.perks .perk b{color:#fff!important}
+.perks .perk i{background:#fff!important;color:var(--pi)!important;box-shadow:0 6px 14px -6px rgba(0,0,0,.35)}
+.perks .perk i svg{stroke:currentColor;color:var(--pi)}
+html[data-theme=dark] .perks .perk i{background:#fff!important}
