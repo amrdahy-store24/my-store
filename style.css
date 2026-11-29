@@ -323,7 +323,7 @@ html[data-theme=dark] .pkr .rm{background:#1a2243;border-color:#2a3358}
 .tick{background:linear-gradient(110deg,#2a1d8f,#6d3ce0 55%,#c0457f);color:#fff;font-size:13px;line-height:26px;height:26px;overflow:hidden;direction:ltr;position:relative;z-index:61}
 .tkt{display:flex;width:max-content;animation:tkmv 140s linear infinite}.tick:hover .tkt{animation-play-state:paused}
 .tkg{display:flex;flex:none;white-space:nowrap;direction:rtl}.tki{padding:0 6px;opacity:.95}.tki.w{font-weight:800}.tks{padding:0 14px;color:#ffc58f;opacity:.9}
-@keyframes tkmv{from{transform:translateX(calc(100vw - var(--g,3000px)))}to{transform:translateX(calc(100vw - 2*var(--g,3000px)))}}
+@keyframes tkmv{from{transform:translateX(calc(-1*var(--g,3000px)))}to{transform:translateX(0)}}
 @media(prefers-reduced-motion:reduce){.tkt{animation:none}.tick{overflow-x:auto}}
 /* slider text a bit smaller */
 .slider .slide{height:250px}
