@@ -350,3 +350,9 @@ html[data-theme=dark] .perks .perk i{background:#fff!important}
 .tag.off{inset-inline-start:auto;inset-inline-end:10px;background:linear-gradient(135deg,#ff8a4c,#f0527a);box-shadow:0 6px 14px -6px #f0527a;font-size:12px;padding:3px 10px}
 .pdp .was{font-size:.6em;font-weight:600;color:var(--mut);text-decoration:line-through;margin-inline-end:8px}.pdp .nowp{color:#e8523f}.pdoff{display:inline-block;vertical-align:middle;margin-inline-start:10px;font-size:14px;font-weight:800;color:#fff;background:linear-gradient(135deg,#ff8a4c,#f0527a);border-radius:99px;padding:2px 12px}
 .ofin{margin-top:6px;border-style:dashed!important}.ofsw{margin-top:10px}
+/* slider: long text always fits, slide grows if needed */
+.slider .slide{height:auto;min-height:250px;overflow:hidden;padding-top:22px;padding-bottom:46px}
+.slider .offer h3{display:block;-webkit-line-clamp:unset;overflow:visible;font-size:clamp(15px,2.1vw,22px);line-height:1.55;margin:8px 0 14px;max-width:760px;overflow-wrap:anywhere;text-shadow:0 1px 6px rgba(0,0,0,.65)}
+.slider .offer .pill{flex:none}
+.slider .slide .cta,.slider .slide .btn{flex:none;margin-top:auto}
+@media(max-width:640px){.slider .slide{min-height:230px;padding-bottom:44px}.slider .offer h3{font-size:15px}}
