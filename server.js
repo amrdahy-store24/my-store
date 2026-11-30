@@ -84,9 +84,13 @@ function resolveImgs(prod, old) {
   prod.image = prod.images[0] || ''; return prod;
 }
 function galleryOf(p) { const g = Array.isArray(p.images) && p.images.length ? p.images : (p.image ? [p.image] : []); return g; }
+const thumbKey = p => { const c = galleryOf(p)[0] || ''; return c.length + ':' + c.slice(-40); };
+const thumbV = new Map();
 function pubProd(p) {
   const g = galleryOf(p), imgs = g.map((src, i) => imgUrl(p, i, src));
-  return { ...p, images: imgs, image: imgs[0] || '', rating: ratingOf(p.id) };
+  const { thumb, thumbFor, ...rest } = p; const o = { ...rest, images: imgs, image: imgs[0] || '', rating: ratingOf(p.id) };
+  if (thumb && thumbFor === thumbKey(p) && (g[0] || '').startsWith('data:')) { let v = thumbV.get(p.id); if (!v || v.t !== thumb.length) { v = { t: thumb.length, h: crypto.createHash('md5').update(thumb).digest('hex').slice(0, 8) }; thumbV.set(p.id, v); } o.thumb = '/img/' + p.id + '/t?v=' + v.h; }
+  return o;
 }
 function send(res, code, obj, headers = {}) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
@@ -532,6 +536,18 @@ async function api(req, res, url) {
     if (!mm) throw new Err(404, 'غير موجود');
     res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
   }
+  let it = /^\/img\/(\d+)\/t$/.exec(p);
+  if (it && m === 'GET') {
+    const pr = db.products.find(x => x.id == it[1]), mm = pr && pr.thumb && pr.thumbFor === thumbKey(pr) && /^data:(image\/jpeg);base64,(.*)$/s.exec(pr.thumb);
+    if (!mm) throw new Err(404, 'غير موجود');
+    res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
+  }
+  let ith = /^\/api\/products\/(\d+)\/thumb$/.exec(p);
+  if (ith && m === 'PUT') {
+    need(u, 'admin'); const pr = db.products.find(x => x.id == ith[1]); if (!pr) throw new Err(404, 'المنتج مش موجود');
+    const th = String((await body(req)).thumb || ''); if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(th) || th.length > 150000) throw new Err(400, 'صورة مصغرة غير صالحة');
+    pr.thumb = th; pr.thumbFor = thumbKey(pr); saveQuiet(); return send(res, 200, { ok: true });
+  }
   let im = /^\/img\/(\d+)(?:\/(\d+))?$/.exec(p);
   if (im && m === 'GET') {
     const pr = db.products.find(x => x.id == im[1]), mm = pr && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(galleryOf(pr)[+(im[2] || 0)] || '');
@@ -544,7 +560,7 @@ async function api(req, res, url) {
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const i = db.products.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'المنتج مش موجود');
-    const old = db.products[i]; db.products[i] = resolveImgs({ id: old.id, ...cleanProduct(await body(req)) }, old); save(db); return send(res, 200, { product: pubProd(db.products[i]) });
+    const old = db.products[i]; db.products[i] = resolveImgs({ id: old.id, ...cleanProduct(await body(req)) }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } save(db); return send(res, 200, { product: pubProd(db.products[i]) });
   }
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const n = db.products.length; db.products = db.products.filter(x => x.id != mt[1]);

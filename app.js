@@ -58,7 +58,7 @@ document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; cons
 let dataAt = 0, dataSig = '';
 async function loadData() {
   const [p, o] = await Promise.all([api('/api/products?c=' + COUNTRY + (me && me.role === 'admin' ? '&all=1' : '')).catch(() => null), api('/api/offer').catch(() => null)]);
-  if (p) products = p.products; if (o) offer = o.offer; dataAt = Date.now();
+  if (p) products = p.products; if (o) offer = o.offer; dataAt = Date.now(); if (p && me && me.role === 'admin') setTimeout(ensureThumbs, 1500);
   const sig = JSON.stringify([products, offer]); const ch = dataSig && sig !== dataSig; dataSig = sig; return ch;
 }
 function refreshBg() { dataAt = Date.now(); loadData().then(ch => { if (ch && ['shop', 'prod', 'cart'].includes(view) && !document.activeElement?.matches?.('input,textarea') && !document.getElementById('menu')) go(view, curArg, true); }).catch(() => {}); }
@@ -123,7 +123,7 @@ async function liveTick() {
 setInterval(nwCheck, 6000); setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
 
 // ---- auto-rotate through all product images (cards + product page) ----
-function cardSlides(p) { const im = p.images || []; if (im.length < 2) return ''; return im.map((u, i) => `<i class="cs${i ? '' : ' on'}" data-u="${esc(u)}"${i ? '' : ` style="background-image:url('${esc(u)}')"`}></i>`).join('') + (im.length <= 8 ? `<span class="cd">${im.map((u, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</span>` : `<span class="cd cn" dir="ltr">1/${im.length}</span>`); }
+function cardSlides(p) { const im = p.images || []; if (im.length < 2) return ''; return im.map((u, i) => `<i class="cs${i ? '' : ' on'}" data-u="${esc(u)}"${i ? '' : ` style="background-image:url('${esc(p.thumb || u)}')"`}></i>`).join('') + (im.length <= 8 ? `<span class="cd">${im.map((u, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</span>` : `<span class="cd cn" dir="ltr">1/${im.length}</span>`); }
 let cardT = null, cardIO = null, glT = null, glPause = 0;
 const reduceMo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function cardAdv(el) {
@@ -320,7 +320,7 @@ async function pushOn() {
 async function pushTest() { try { const r = await api('/api/push/test', 'POST'); $('#ntm').innerHTML = r.sent ? msg('اتبعت لـ ' + r.sent + ' جهاز، لو مجاش بعد دقيقة قولي', 'ok') : msg('معرفتش أبعت'); } catch (e) { $('#ntm').innerHTML = msg(e.message); } }
 async function pushOff() { try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/unsubscribe', 'POST', { endpoint: sub.endpoint }); await sub.unsubscribe(); } go('admin'); } catch (e) { alert(e.message); } }
 async function tkSave() { try { const r = await api('/api/ticker', 'PUT', { items: $('#tkx').value.split('\n'), keepDefault: $('#tkd').checked }); tkBuild(r.items, r.keepDefault); $('#tkm').innerHTML = msg('اتحفظ ✓', 'ok'); } catch (e) { $('#tkm').innerHTML = msg(e.message); } }
-function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" ${p.image ? 'data-bg="' + esc(p.image) + '"' : 'style="' + ph(p.id) + '"'}${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
+function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" ${p.image ? 'data-bg="' + esc(p.thumb || p.image) + '"' : 'style="' + ph(p.id) + '"'}${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
   <div class="b"><div class="nm">${esc(p.name)}</div>${rateTag(p)}<div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>${dealTag(p)}
   <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
@@ -618,7 +618,7 @@ async function cxDo(id) {
   catch (e) { const x = $('#cxe'); if (x) x.innerHTML = msg(e.message); if (b) b.disabled = false; setTimeout(() => { cxClose(); flash = msg(e.message); go('orders', undefined, true); }, 2500); }
 }
 async function setStatus(id, s) { try { await api(`/api/orders/${id}/status`, 'PUT', { status: s }); const b = $('#do' + id); if (b) b.style.display = s === 'ملغي' ? '' : 'none'; } catch (e) { alert(e.message); } }
-function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
+function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', mx && mx <= 900 ? .76 : .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
 function openCat(top) {
   const old = document.getElementById('catsheet'); if (old) old.remove();
   const c = top ? CATS.find(x => x.id === top) : null;
@@ -651,7 +651,7 @@ function drawGal() { const g = document.getElementById('gal'); if (!g) return; g
 function galDel(i) { gal.splice(i, 1); drawGal(); }
 function galCover(i) { gal.unshift(gal.splice(i, 1)[0]); drawGal(); }
 function addUrl() { const v = $('#img').value.trim(); if (!v) return; if (!/^https?:\/\//.test(v)) return alert('الرابط لازم يبدأ بـ https://'); if (gal.length >= 50) return alert('أقصى عدد 50 صورة'); gal.push(v); $('#img').value = ''; drawGal(); }
-async function addFiles(inp) { const fs = [...inp.files]; inp.value = ''; for (const f of fs) { if (gal.length >= 50) { alert('أقصى عدد 50 صورة'); break; } try { gal.push(await readFile(f)); } catch (e) { alert('صورة غير صالحة'); } } drawGal(); }
+async function addFiles(inp) { const fs = [...inp.files]; inp.value = ''; for (const f of fs) { if (gal.length >= 50) { alert('أقصى عدد 50 صورة'); break; } try { gal.push(await readFile(f, 900)); } catch (e) { alert('صورة غير صالحة'); } } drawGal(); }
 async function saveProd() {
   try {
     const pend = $('#img').value.trim(); if (pend) addUrl();
@@ -903,3 +903,10 @@ function admBack() { if (history.state && history.state.sec) history.back(); els
 const lazyIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { const el = en.target; lazyIO.unobserve(el); if (el.dataset.bg) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } } }), { rootMargin: '400px 0px' }) : null;
 function lazyBg() { document.querySelectorAll('[data-bg]').forEach(el => { if (!lazyIO) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } else lazyIO.observe(el); }); }
 new MutationObserver(() => lazyBg()).observe(document.getElementById('app'), { childList: true, subtree: true });
+
+let thumbBusy = false;
+function mkThumb(u) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 420 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .72)); }; im.onerror = () => no(new Error('x')); im.src = u; }); }
+async function ensureThumbs() {
+  if (thumbBusy || !me || me.role !== 'admin') return; thumbBusy = true;
+  try { for (const p of products.slice()) { if (!p.image || p.thumb || !p.image.startsWith('/img/')) continue; try { await api('/api/products/' + p.id + '/thumb', 'PUT', { thumb: await mkThumb(p.image) }); } catch (e) {} } } finally { thumbBusy = false; }
+}
