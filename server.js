@@ -133,7 +133,8 @@ const pReg = (p, c) => c === 'EG' ? (p.price == null || p.price === '' || !(Numb
 const offOf = (p, c) => (p.offer && p.offer.on) ? (c === 'EG' ? Number(p.offer.price) : Number((p.offer.prices || {})[c])) : 0;
 const pPrice = (p, c) => { const r = pReg(p, c), o = offOf(p, c); return r != null && o > 0 && o < r ? o : r; };
 const dealOf = (p, c) => { const d = p.deal; if (!d || !d.on || !(Number(d.qty) >= 2)) return null; const v = c === 'EG' ? Number(d.price) : Number((d.prices || {})[c]), u = pPrice(p, c); return v > 0 && u != null && v < u ? { qty: Number(d.qty), price: v, } : null; };
-const regionsOf = c => ((db.regions || {})[c] || []).filter(r => r && r.n && Number(r.fee) >= 0).map(r => ({ n: String(r.n), fee: Number(r.fee) }));
+const DEF_REGIONS = { SA: [{ n: 'كل مناطق المملكة', fee: 28 }], AE: [{ n: 'كل الإمارات', fee: 19 }], IQ: [{ n: 'كل مناطق العراق', fee: 7000 }], OM: [{ n: 'كل مناطق عُمان', fee: 3 }] };
+const regionsOf = c => { const r = ((db.regions || {})[c] || []).filter(r => r && r.n && Number(r.fee) >= 0).map(r => ({ n: String(r.n), fee: Number(r.fee) })); return r.length ? r : (DEF_REGIONS[c] || []).map(x => ({ ...x })); };
 const cShip = c => { const r = regionsOf(c); return r.length ? r : null; };
 const SHIP_TIERS = [
   { id: 'a', fee: 95, areas: ['القاهرة', 'الجيزة', 'الإسكندرية'] },
