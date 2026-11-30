@@ -516,6 +516,13 @@ function userFilt() {
   if (c) { c.style.display = q ? '' : 'none'; c.textContent = 'ظاهر ' + n + ' من ' + rows.length; }
   if (none) none.style.display = q && !n ? '' : 'none';
 }
+function prodFilt() {
+  const inp = document.getElementById('pq'); if (!inp) return; const q = nrm(inp.value), rows = [...document.querySelectorAll('.prow')]; let n = 0;
+  rows.forEach(r => { const ok = !q || q.split(/\s+/).every(w => r.dataset.n.includes(w)); r.style.display = ok ? '' : 'none'; if (ok) n++; });
+  const c = document.getElementById('pcnt'), none = document.getElementById('pnone');
+  if (c) { c.style.display = q ? '' : 'none'; c.textContent = 'ظاهر ' + n + ' من ' + rows.length; }
+  if (none) none.style.display = q && !n ? '' : 'none';
+}
 let editing = null, catSel = '';
 async function adminView(f, tab) {
   if (!me || me.role !== 'admin') return goR('login');
@@ -534,8 +541,8 @@ async function adminView(f, tab) {
   <label>عنوان صغير فوق كل عرض (اختياري، مثلاً: عرض)</label><input id="ot" value="${esc(offer && offer.title)}"><label>شرائح العروض (كل شريحة: نص + صورة اختيارية)</label><div id="osl"></div><div class="row" style="margin:8px 0"><button type="button" class="btn gray" onclick="slAdd()">＋ إضافة شريحة</button></div>
   
   <button class="btn" onclick="saveOffer()">حفظ العرض</button></div>
-  <div class="panel"><h2>المنتجات (${products.length})</h2>${products.map(p => `<div class="pr"><div class="im" style="${imgStyle(p)}">${imgIn(p)}</div><div><b>${esc(p.name)}</b><div class="sm">${p.cat ? esc(catPath(p.cat)) + ' • ' : ''}${['EG', ...Object.keys(p.prices || {})].filter(c => c !== 'EG' || p.price != null).map(c => CNT[c].ar).join('، ')} • الكمية ${p.stock}${p.offer && p.offer.on ? ' • <b style="color:#e8523f">عرض شغال</b>' : ''}${p.deal && p.deal.on ? ' • <b style="color:#18b894">عرض ' + p.deal.qty + ' قطع</b>' : ''}</div></div>
-  <div class="row"><button class="btn gray" onclick="editProd(${p.id})">تعديل</button><button class="btn red" onclick="delProd(${p.id})">حذف</button></div></div>`).join('') || '<div class="empty">لسه مفيش منتجات.</div>'}</div>
+  <div class="panel"><h2>المنتجات (${products.length})</h2>${products.length ? '<input id="pq" type="search" placeholder="ابحث باسم المنتج أو القسم..." oninput="prodFilt()" autocomplete="off" style="margin:0 0 10px"><div class="small" id="pcnt" style="margin:-4px 0 8px;display:none"></div>' : ''}${products.map(p => `<div class="pr prow" data-n="${esc(nrm(p.name + ' ' + (p.cat ? catPath(p.cat) : '') + ' ' + p.id))}"><div class="im" style="${imgStyle(p)}">${imgIn(p)}</div><div><b>${esc(p.name)}</b><div class="sm">${p.cat ? esc(catPath(p.cat)) + ' • ' : ''}${['EG', ...Object.keys(p.prices || {})].filter(c => c !== 'EG' || p.price != null).map(c => CNT[c].ar).join('، ')} • الكمية ${p.stock}${p.offer && p.offer.on ? ' • <b style="color:#e8523f">عرض شغال</b>' : ''}${p.deal && p.deal.on ? ' • <b style="color:#18b894">عرض ' + p.deal.qty + ' قطع</b>' : ''}</div></div>
+  <div class="row"><button class="btn gray" onclick="editProd(${p.id})">تعديل</button><button class="btn red" onclick="delProd(${p.id})">حذف</button></div></div>`).join('') || '<div class="empty">لسه مفيش منتجات.</div>'}<div class="empty" id="pnone" style="display:none">مفيش منتج بالاسم ده.</div></div>
   <div class="panel"><h2>العملاء المسجلين (${users.length})</h2>${users.length ? '<input id="uq" type="search" placeholder="ابحث بالاسم أو رقم الهاتف..." oninput="userFilt()" autocomplete="off" style="margin:0 0 10px"><div class="small" id="ucnt" style="margin:-4px 0 8px;display:none"></div>' : ''}<div id="ulist">${users.map(x => `<div class="pr urow" data-n="${esc(nrm(x.username))}" data-p="${esc(String(x.phone || '').replace(/\D/g, ''))}" style="grid-template-columns:1fr auto"><div><b>${esc(x.username)}</b>${x.resetAt ? ' <span class="st s2">طلب نسيان باسورد</span>' : ''}<div class="sm" dir="ltr" style="text-align:right">${esc(x.phone) || 'بدون رقم'} • ${x.createdAt ? new Date(x.createdAt).toLocaleDateString('en-GB') : '-'}</div><div id="rs${x.id}"></div></div>
   <div class="row"><button class="btn red" onclick="delUser(${x.id},'${esc(x.username)}')">حذف</button><button class="btn gray" onclick="resetUser(${x.id},'${esc(x.username)}','${esc(x.phone)}')">باسورد مؤقت</button></div></div>`).join('') || '<div class="empty">لسه مفيش عملاء.</div>'}<div class="empty" id="unone" style="display:none">مفيش عميل بالاسم أو الرقم ده.</div></div></div>
   <div class="panel"><h2>إعلانات للعملاء (نافذة منبثقة للعملاء المسجلين فقط)</h2><div id="anm"></div><label>العنوان</label><input id="at" maxlength="80"><label>النص</label><textarea id="ax" rows="3" maxlength="600"></textarea><label>صورة (اختياري)</label><input type="file" id="anf" accept="image/*" onchange="annFile(this)"><div class="row" style="margin:8px 0"><button class="btn" onclick="annAdd()">＋ إضافة إعلان</button></div><div id="annl"></div></div>
