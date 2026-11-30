@@ -427,3 +427,4 @@ html[data-theme=dark] .srt select,html[data-theme=dark] .srt input{background:#0
 .shr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0;font-size:14px}.shr span{font-weight:800;margin-inline-end:4px}
 .shr a,.shr button{padding:7px 14px;border-radius:99px;border:1px solid rgba(124,108,255,.35);background:transparent;color:inherit;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 .relh{margin:26px 0 12px;font-weight:800}
+.fsok{color:#16a34a;font-weight:800}

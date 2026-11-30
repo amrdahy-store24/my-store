@@ -146,6 +146,21 @@ const SHIP_TIERS = [
 const shipFee = id => { const o = (db.shipFees || {})[id], t = SHIP_TIERS.find(x => x.id === id); return Number.isFinite(+o) && o !== '' && o != null && +o >= 0 && +o <= 5000 ? Math.round(+o) : t.fee; };
 const shipTiers = () => SHIP_TIERS.map(t => ({ id: t.id, fee: shipFee(t.id), areas: t.areas }));
 const shipFor = name => { const t = SHIP_TIERS.find(x => x.areas.includes(name)); return t ? { area: name, fee: shipFee(t.id) } : null; };
+
+const normCode = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+const freeShipCfg = c => { const f = (db.freeShip || {})[c]; return f && f.on && Number(f.min) >= 0 ? { on: true, min: Number(f.min) } : { on: false, min: 0 }; };
+const pubFree = () => Object.fromEntries(Object.keys(COUNTRIES).map(c => [c, freeShipCfg(c)]));
+function couponCalc(code, sub, country, uid) {
+  const cp = (db.coupons || []).find(x => x.code === normCode(code)); if (!cp || !cp.on) throw new Err(400, 'كود الخصم غير صالح');
+  if (cp.exp && Date.now() > new Date(cp.exp + 'T23:59:59+02:00').getTime()) throw new Err(400, 'كود الخصم انتهت صلاحيته');
+  if (cp.country && cp.country !== 'ALL' && cp.country !== country) throw new Err(400, 'كود الخصم ده مش متاح لدولتك');
+  if (cp.maxUses > 0 && (cp.used || 0) >= cp.maxUses) throw new Err(400, 'كود الخصم ده خلصت مرات استخدامه');
+  if (cp.min > 0 && sub < cp.min) throw new Err(400, 'الكود ده شغال لطلبات من ' + cp.min + ' ' + COUNTRIES[country].sym + ' فما فوق');
+  if (uid && db.orders.some(o => o.userId === uid && o.coupon && o.coupon.code === cp.code && o.status !== 'ملغي')) throw new Err(400, 'استخدمت الكود ده قبل كده');
+  const d = cp.type === 'pct' ? Math.round(sub * cp.value) / 100 : Math.min(sub, cp.value);
+  return { cp, discount: Math.round(d * 100) / 100 };
+}
+const itemsSub = (b, country) => { let sub = 0; if (!Array.isArray(b.items) || !b.items.length) throw new Err(400, 'السلة فاضية'); for (const it of b.items) { const pr = db.products.find(x => x.id === it.id), q = parseInt(it.qty, 10); if (!pr || !(q > 0)) throw new Err(400, 'منتج غير صالح في السلة'); const up = pPrice(pr, country); if (up == null) throw new Err(400, 'منتج مش متاح في دولتك'); const dl = dealOf(pr, country); sub += (dl && q === dl.qty ? dl.price : up) * q; } return sub; };
 const FAQ = [
  { id: 'order', k: 'اطلب اشتري شراء طلب اوردر كيف ازاي خطوات order buy how purchase', q: 'ازاي أطلب؟', qe: 'How do I order?',
    a: 'سهلة: اختار المنتج واضغط «أضف للسلة»، افتح السلة، سجّل دخولك أو اعمل حساب جديد، اكتب العنوان ورقم التليفون وأكّد الطلب. هنكلمك على واتساب لتأكيد الطلب.', ae: 'Easy: pick a product and tap "Add to cart", open the cart, log in or sign up, enter your address and phone, and confirm. We will contact you on WhatsApp to confirm.' },
@@ -401,7 +416,30 @@ async function api(req, res, url) {
     const mm = /sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (mm) sessions.delete(mm[1]);
     return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; Max-Age=0' });
   }
-  if (m === 'GET' && p === '/api/shipping') return send(res, 200, { tiers: shipTiers(), countries: Object.fromEntries(Object.keys(COUNTRIES).map(c => [c, { ...COUNTRIES[c], regions: c === 'EG' ? [] : regionsOf(c) }])) });
+  if (m === 'GET' && p === '/api/shipping') return send(res, 200, { freeShip: pubFree(), tiers: shipTiers(), countries: Object.fromEntries(Object.keys(COUNTRIES).map(c => [c, { ...COUNTRIES[c], regions: c === 'EG' ? [] : regionsOf(c) }])) });
+  if (m === 'PUT' && p === '/api/freeship') {
+    need(u, 'admin'); const b = await body(req), out = {};
+    for (const c of Object.keys(COUNTRIES)) { const x = (b.cfg || {})[c] || {}, mn = Number(x.min || 0); if (!Number.isFinite(mn) || mn < 0 || mn > 1e8) throw new Err(400, 'الحد الأدنى غير صحيح في ' + COUNTRIES[c].ar); if (x.on && !(mn > 0)) throw new Err(400, 'اكتب الحد الأدنى للشحن المجاني في ' + COUNTRIES[c].ar); out[c] = { on: !!x.on, min: mn }; }
+    db.freeShip = out; save(db); return send(res, 200, { freeShip: pubFree() });
+  }
+  if (m === 'GET' && p === '/api/coupons') { need(u, 'admin'); return send(res, 200, { coupons: db.coupons || [] }); }
+  if (m === 'POST' && p === '/api/coupons') {
+    need(u, 'admin'); const b = await body(req); const code = normCode(b.code); if (code.length < 3) throw new Err(400, 'الكود لازم يكون 3 حروف أو أرقام إنجليزي على الأقل');
+    if ((db.coupons || []).some(x => x.code === code)) throw new Err(400, 'الكود ده موجود قبل كده');
+    const type = b.type === 'fix' ? 'fix' : 'pct', value = Number(b.value); if (!(value > 0) || (type === 'pct' && value > 100) || value > 1e7) throw new Err(400, type === 'pct' ? 'نسبة الخصم من 1 لـ 100' : 'قيمة الخصم غير صحيحة');
+    const country = Object.keys(COUNTRIES).includes(b.country) ? b.country : 'ALL'; if (type === 'fix' && country === 'ALL') throw new Err(400, 'الخصم بمبلغ ثابت لازم تحدد له دولة (العملة)');
+    const min = Number(b.min || 0), maxUses = parseInt(b.maxUses || 0, 10), exp = /^\d{4}-\d{2}-\d{2}$/.test(String(b.exp || '')) ? String(b.exp) : '';
+    if (!(min >= 0) || !(maxUses >= 0)) throw new Err(400, 'قيمة غير صحيحة'); if ((db.coupons || []).length >= 200) throw new Err(400, 'عدد الأكواد كبير');
+    const cp = { code, type, value, country, min, maxUses, exp, on: true, used: 0, createdAt: new Date().toISOString() }; (db.coupons = db.coupons || []).push(cp); save(db); return send(res, 201, { coupons: db.coupons });
+  }
+  const cm2 = /^\/api\/coupons\/([A-Z0-9_-]{1,24})$/.exec(p);
+  if (cm2 && m === 'PUT') { need(u, 'admin'); const cp = (db.coupons || []).find(x => x.code === cm2[1]); if (!cp) throw new Err(404, 'الكود مش موجود'); cp.on = !!(await body(req)).on; save(db); return send(res, 200, { coupons: db.coupons }); }
+  if (cm2 && m === 'DELETE') { need(u, 'admin'); db.coupons = (db.coupons || []).filter(x => x.code !== cm2[1]); save(db); return send(res, 200, { coupons: db.coupons }); }
+  if (m === 'POST' && p === '/api/coupon/check') {
+    need(u); const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), k = 'cp:' + ip, a = (hitRate.get(k) || []).filter(t => now - t < 3600000); if (a.length >= 30) throw new Err(429, 'محاولات كتير، جرّب بعد شوية'); a.push(now); hitRate.set(k, a);
+    const b = await body(req), country = cc(b.country) || 'EG', sub = itemsSub(b, country), r = couponCalc(b.code, sub, country, u.id);
+    return send(res, 200, { code: r.cp.code, discount: r.discount });
+  }
   if (m === 'PUT' && p === '/api/shipping') {
     need(u, 'admin'); const b = await body(req), f = {};
     for (const t of SHIP_TIERS) { const v = Number((b.fees || {})[t.id]); if (!Number.isFinite(v) || v < 0 || v > 5000) throw new Err(400, 'سعر الشحن غير صحيح'); f[t.id] = Math.round(v); }
@@ -531,8 +569,11 @@ async function api(req, res, url) {
     const okPh = v => { const x = normPhone(v); return country === 'EG' ? (/^01[0125]\d{8}$/.test(x) ? x : '') : (/^\+?\d{8,15}$/.test(String(v).replace(/[\s\-()]/g, '')) ? String(v).replace(/[\s\-()]/g, '') : ''); };
     const phone = okPh(b.phone); if (!phone) throw new Err(400, country === 'EG' ? 'رقم التليفون لازم يكون رقم موبايل مصري صحيح، زي 01012345678' : 'رقم التليفون غير صحيح');
     let phone2 = ''; if (String(b.phone2 || '').trim()) { phone2 = okPh(b.phone2); if (!phone2) throw new Err(400, 'رقم التليفون التاني مش صحيح'); if (phone2 === phone) throw new Err(400, 'الرقم التاني نفس الرقم الأول'); }
+    const sub0 = items.reduce((s2, i) => s2 + i.price * i.qty, 0); let cpn = null;
+    if (String(b.coupon || '').trim()) { const r = couponCalc(b.coupon, sub0, country, u.id); cpn = { code: r.cp.code, discount: r.discount }; r.cp.used = (r.cp.used || 0) + 1; }
+    const fsc = freeShipCfg(country), freeShip = fsc.on && sub0 - (cpn ? cpn.discount : 0) >= fsc.min; if (freeShip) sh = { ...sh, fee: 0 };
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
-    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
+    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, ...(freeShip ? { freeShip: true } : {}), ...(cpn ? { coupon: cpn } : {}), total: Math.round((sub0 - (cpn ? cpn.discount : 0) + sh.fee) * 100) / 100, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
     db.orders.push(order); save(db);
     pushAll().catch(() => {}); return send(res, 201, { order });
   }
@@ -541,7 +582,7 @@ async function api(req, res, url) {
   if (mt && m === 'PUT') {
     need(u, 'admin'); const o = db.orders.find(x => x.id == mt[1]); if (!o) throw new Err(404, 'الطلب مش موجود');
     const s = (await body(req)).status; if (!['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].includes(s)) throw new Err(400, 'حالة غير صحيحة');
-    if (o.status !== s) { (o.hist = o.hist || []).push({ s, at: new Date().toISOString() }); } o.status = s; save(db); return send(res, 200, { order: o });
+    if (o.status !== s) { (o.hist = o.hist || []).push({ s, at: new Date().toISOString() }); if (s === 'ملغي' && o.coupon) { const cp = (db.coupons || []).find(x => x.code === o.coupon.code); if (cp && cp.used > 0) cp.used--; } } o.status = s; save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)\/discount$/.exec(p);
   if (mt && m === 'PUT') {
@@ -550,7 +591,7 @@ async function api(req, res, url) {
     const raw = (await body(req)).pct, pct = raw === '' || raw == null ? 0 : Number(raw); if (!isFinite(pct) || pct < 0 || pct > 100) throw new Err(400, 'نسبة الخصم لازم تكون من 0 لـ 100');
     const sub = o.items.reduce((s2, i) => s2 + i.price * i.qty, 0), d = Math.round(sub * pct) / 100;
     if (pct > 0) { o.discountPct = Math.round(pct * 100) / 100; o.discount = d; } else { delete o.discountPct; delete o.discount; }
-    o.total = Math.round((sub - (pct > 0 ? d : 0) + (o.shipping || 0)) * 100) / 100; save(db); return send(res, 200, { order: o });
+    o.total = Math.round((sub - (o.coupon ? o.coupon.discount : 0) - (pct > 0 ? d : 0) + (o.shipping || 0)) * 100) / 100; save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)\/cancel$/.exec(p);
   if (mt && m === 'POST') {
@@ -558,6 +599,7 @@ async function api(req, res, url) {
     if (o.status === 'ملغي') return send(res, 200, { order: o });
     if (o.status !== 'جديد') throw new Err(409, 'الطلب حالته اتغيّرت ومينفعش يتلغي من هنا دلوقتي، كلّمنا على واتساب');
     for (const it of o.items) { const pr = db.products.find(x => x.id === it.id); if (pr) pr.stock += it.qty; }
+    if (o.coupon) { const cp = (db.coupons || []).find(x => x.code === o.coupon.code); if (cp && cp.used > 0) cp.used--; }
     (o.hist = o.hist || []).push({ s: 'ملغي', at: new Date().toISOString() }); o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)$/.exec(p);
