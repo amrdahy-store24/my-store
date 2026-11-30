@@ -95,7 +95,7 @@ async function liveSigs() {
   if (me) { const r = await api('/api/orders').catch(() => null); o.o = JSON.stringify(r); if (me.role === 'admin') { const u = await api('/api/users').catch(() => null); o.u = JSON.stringify(u); } }
   return o;
 }
-function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'فيه تحديث جديد، دوس عشان يظهر'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;white-space:nowrap;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = () => { livePill(false); liveRender(); }; document.body.appendChild(p); }
+function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'في تحديث جديد، اضغط هنا'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;white-space:nowrap;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = async () => { p.disabled = true; p.textContent = 'جاري التحديث...'; try { saveState(); } catch {} try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch {} location.reload(); }; document.body.appendChild(p); }
 async function liveRender() { const y = scrollY; if (view === 'prod' && !products.some(p => p.id === curArg && vis(p))) await go('shop', undefined, true); else await go(view, curArg, true); scrollTo(0, y); }
 async function liveApply(force) {
   const n = await liveSigs(); const dch = n.d !== sigs.d, och = n.o !== sigs.o || n.u !== sigs.u; sigs = n;
@@ -802,11 +802,9 @@ tkBuild(); fetch('/api/ticker').then(r => r.json()).then(t => tkBuild(t.items, t
 
 paintFlags();
 
-// تنبيه التحديث الجديد: بيفحص نسخة المتجر كل شوية، ولو في نسخة أحدث بيظهر شريط "اضغط هنا" والضغطة بتعمل ريفريش لوحدها
+// فحص نسخة المتجر: لو نزلت نسخة كود أحدث بيظهر نفس الـpill اللي تحت (رسالة واحدة بس)
 (() => {
-  const m = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/); if (!m) return; const RUNV = m[1]; let shown = false;
-  const show = () => { if (shown || document.getElementById('updbar')) return; shown = true; const b = document.createElement('div'); b.id = 'updbar'; b.dir = 'rtl'; b.setAttribute('role', 'alert');
-    b.innerHTML = '<span>في تحديث جديد للمتجر</span><button type="button">اضغط هنا</button>'; b.querySelector('button').onclick = async () => { b.querySelector('button').disabled = true; b.querySelector('span').textContent = 'جاري التحديث...'; try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch {} location.reload(); }; document.body.appendChild(b); };
-  const chk = async () => { if (shown) return; try { const r = await fetch('/?_=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const t = await r.text(), n = t.match(/app\.js\?v=(\d+)/); if (n && n[1] !== RUNV) show(); } catch {} };
+  const m = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/); if (!m) return; const RUNV = m[1];
+  const chk = async () => { try { const r = await fetch('/?_=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const t = await r.text(), n = t.match(/app\.js\?v=(\d+)/); if (n && n[1] !== RUNV) livePill(true); } catch {} };
   setInterval(chk, 120000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') chk(); }); addEventListener('online', chk); window.__chkUpd = chk;
 })();
