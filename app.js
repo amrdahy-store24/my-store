@@ -1,7 +1,10 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let me = null, offer = null, cat = '', products = [], cart = JSON.parse(localStorage.getItem('cart') || '[]'), flash = '';
+const PRE = {};
+function admPrefetch() { PRE.t = Date.now(); for (const u of ['/api/orders', '/api/users', '/api/chat', '/api/visits/stats', '/api/favs/stats', '/api/passkeys', '/api/ticker']) { const p = fetch(u).then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'x'); return j; })); p.catch(() => {}); PRE[u] = { p, n: u === '/api/chat' ? 2 : 1 }; } }
 async function api(url, method = 'GET', data) {
+  if (method === 'GET' && PRE[url] && Date.now() - PRE.t < 15000) { const e = PRE[url]; if (--e.n <= 0) delete PRE[url]; return e.p; }
   const r = await fetch(url, { method, headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } if (method !== 'GET' && url !== '/api/hit') clearDrafts(); return j;
 }
@@ -151,6 +154,7 @@ async function go0(v, arg, quiet, pop) {
   if (rp && histOn && !pop) { try { history.replaceState({ v }, '', '/'); } catch (e) {} }
   else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { saveY(); try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, '', v === 'prod' && /^\d+$/.test(String(arg)) ? '/p/' + arg : '/'); } catch (e) {} }
   curArg = arg;
+  if (v === 'admin' && me && me.role === 'admin') admPrefetch();
   if (!dataAt || v === 'admin') await loadData(); else if (!quiet && Date.now() - dataAt > 15000 && v !== 'login' && v !== 'register' && v !== 'forgot') refreshBg();
   const ch = v !== view; view = v; nav(); const f = flash; flash = '';
   if (v === 'shop') return shop(f);
@@ -161,7 +165,7 @@ async function go0(v, arg, quiet, pop) {
   if (v === 'forgot') return forgotView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
-  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel).then(extraPanels).then(admTiles);
+  if (v === 'admin') return adminView(f, arg).then(admTiles).then(chAdminPanel).then(admTiles).then(visAdminPanel).then(favAdminPanel).then(admTiles).then(pkPanel).then(admTiles).then(extraPanels).then(admTiles);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
 const CATN = {}; CATS.forEach(c => { CATN[c.id] = { id: c.id, name: c.name, parent: '' }; c.children.forEach(s => { CATN[s.id] = { id: s.id, name: s.name, parent: c.id }; }); });
@@ -885,7 +889,7 @@ function admTiles() {
   if (editing && admSec !== 'add') { admSec = 'add'; if (histOn) { try { history.pushState({ v: 'admin', sec: 'add' }, '', '/'); } catch {} } }
   const nNew = (window.ORD || []).filter(o => o.status === 'جديد').length;
   const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admBack()">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
-  const st = app.querySelector('.stats'); if (st) st.insertAdjacentHTML('beforebegin', tiles);
+  const st = app.querySelector('.stats'); if (st && !$('#atiles')) st.insertAdjacentHTML('beforebegin', tiles);
   admOpen(admSec, true);
 }
 function admOpen(id, keep) {
