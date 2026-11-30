@@ -65,10 +65,18 @@ function refreshBg() { dataAt = Date.now(); loadData().then(ch => { if (ch && ['
 let curArg;
 let exitArm = 0, histOn = false;
 function exitToast() { let t = document.getElementById('xt'); if (t) t.remove(); t = document.createElement('div'); t.id = 'xt'; t.textContent = 'دوس رجوع تاني للخروج'; t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1b1f3a;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.3)'; document.body.appendChild(t); setTimeout(() => t.remove(), 2300); }
-window.addEventListener('popstate', e => {
+let ovPushed = false, ovSkip = 0;
+const OV_SEL = '#menu,#catsheet,#ordm,#cxm,#vism';
+function ovCloseAll() { try { closeMenu(); } catch {} try { closeCat(); } catch {} try { ordClose(); } catch {} try { cxClose(); } catch {} try { visClose(); } catch {} }
+function ovSync() { const open = !!document.querySelector(OV_SEL); if (open && !ovPushed && histOn) { ovPushed = true; try { history.replaceState({ ...(history.state || {}), y: Math.round(scrollY) }, ''); history.pushState({ ...(history.state || {}), ov: 1 }, ''); } catch {} } else if (!open && ovPushed) { ovPushed = false; if (history.state && history.state.ov) { ovSkip++; history.back(); } } }
+new MutationObserver(() => setTimeout(ovSync, 0)).observe(document.body, { childList: true });
+const saveY = () => { try { if (histOn && history.state && history.state.v) history.replaceState({ ...history.state, y: Math.round(scrollY) }, ''); } catch {} };
+window.addEventListener('popstate', async e => {
+  if (ovSkip > 0) { ovSkip--; return; }
   const s = e.state; if (!s) return;
+  if (ovPushed || document.querySelector(OV_SEL)) { ovPushed = false; ovCloseAll(); if (s.v) return; }
   if (s.g) { if (Date.now() < exitArm) { exitArm = 0; return history.back(); } exitArm = Date.now() + 2500; history.pushState({ v: 'shop' }, ''); exitToast(); return go('shop', undefined, true, true); }
-  if (s.v) { closeMenu(); const cs = document.getElementById('catsheet'); if (cs) cs.remove(); go(s.v, s.arg, false, true); }
+  if (s.v) { ovCloseAll(); if (s.v === 'admin') { admSec = s.sec || ''; if (admSec !== 'add') editing = null; } if (s.v === 'shop' && typeof s.c === 'string') cat = s.c; await go(s.v, s.arg, false, true); const y = s.y || 0; scrollTo(0, y); setTimeout(() => scrollTo(0, y), 120); setTimeout(() => scrollTo(0, y), 450); }
 });
 
 // ---- keep the place and typed text across refresh, and show changes live ----
@@ -141,7 +149,7 @@ const goR = (v, a) => { repNext = true; return go(v, a); };
 async function go0(v, arg, quiet, pop) {
   const rp = repNext; repNext = false;
   if (rp && histOn && !pop) { try { history.replaceState({ v }, '', '/'); } catch (e) {} }
-  else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, '', v === 'prod' && /^\d+$/.test(String(arg)) ? '/p/' + arg : '/'); } catch (e) {} }
+  else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { saveY(); try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, '', v === 'prod' && /^\d+$/.test(String(arg)) ? '/p/' + arg : '/'); } catch (e) {} }
   curArg = arg;
   if (!dataAt || v === 'admin') await loadData(); else if (!quiet && Date.now() - dataAt > 15000 && v !== 'login' && v !== 'register' && v !== 'forgot') refreshBg();
   const ch = v !== view; view = v; nav(); const f = flash; flash = '';
@@ -171,7 +179,7 @@ function chipHtml() {
 function filt() { const q = ($('#q') ? $('#q').value : '').trim().toLowerCase(); const ids = cat ? catIds(cat) : null; const mn = parseFloat(ad(($('#pmin') || {}).value || '')), mx = parseFloat(ad(($('#pmax') || {}).value || ''));
   document.querySelectorAll('#app > .grid .card').forEach(c => { const pr = +c.dataset.p; c.style.display = c.dataset.s.includes(q) && (!ids || ids.has(c.dataset.c)) && !(mn >= 0 && pr < mn) && !(mx >= 0 && pr > mx) ? '' : 'none'; }); sortGrid(); }
 function sortGrid() { const g = document.querySelector('#app > .grid'), v = ($('#srt') || {}).value || ''; if (!g) return; const cs = [...g.children]; const k = c => v === 'lo' ? +c.dataset.p : v === 'hi' ? -c.dataset.p : v === 'off' ? -c.dataset.o : -c.dataset.id; cs.sort((a, b) => k(a) - k(b) || b.dataset.id - a.dataset.id).forEach(c => g.appendChild(c)); }
-function setCat(c) { cat = c || ''; const el = $('#chips'); if (el) el.innerHTML = chipHtml(); filt(); }
+function setCat(c) { const nc = c || ''; if (histOn && view === 'shop' && nc !== cat) { try { history.replaceState({ ...(history.state || { v: 'shop' }), c: cat, y: Math.round(scrollY) }, ''); history.pushState({ v: 'shop', c: nc }, '', '/'); } catch {} } cat = nc; const el = $('#chips'); if (el) el.innerHTML = chipHtml(); filt(); }
 const vis = p => cPrice(p) != null, pv = () => (view === 'admin' ? products : products.filter(vis));
 const cats = () => catTree();
 let slI = 0, slT = null;
@@ -312,7 +320,7 @@ async function pushOn() {
 async function pushTest() { try { const r = await api('/api/push/test', 'POST'); $('#ntm').innerHTML = r.sent ? msg('اتبعت لـ ' + r.sent + ' جهاز، لو مجاش بعد دقيقة قولي', 'ok') : msg('معرفتش أبعت'); } catch (e) { $('#ntm').innerHTML = msg(e.message); } }
 async function pushOff() { try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/unsubscribe', 'POST', { endpoint: sub.endpoint }); await sub.unsubscribe(); } go('admin'); } catch (e) { alert(e.message); } }
 async function tkSave() { try { const r = await api('/api/ticker', 'PUT', { items: $('#tkx').value.split('\n'), keepDefault: $('#tkd').checked }); tkBuild(r.items, r.keepDefault); $('#tkm').innerHTML = msg('اتحفظ ✓', 'ok'); } catch (e) { $('#tkm').innerHTML = msg(e.message); } }
-function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}"${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
+function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" ${p.image ? 'data-bg="' + esc(p.image) + '"' : 'style="' + ph(p.id) + '"'}${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
   <div class="b"><div class="nm">${esc(p.name)}</div>${rateTag(p)}<div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>${dealTag(p)}
   <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
@@ -874,13 +882,14 @@ function admTiles() {
   const panels = [...app.querySelectorAll('.panel')];
   const sec = p => { const h = (p.querySelector('h2') || {}).textContent || ''; const t = h.trim(); const s = ADM_SECS.find(s => s.m.some(x => t.startsWith(x))); return s ? s.id : ''; };
   panels.forEach(p => { p.dataset.sec = sec(p); });
-  if (editing) admSec = 'add';
+  if (editing && admSec !== 'add') { admSec = 'add'; if (histOn) { try { history.pushState({ v: 'admin', sec: 'add' }, '', '/'); } catch {} } }
   const nNew = (window.ORD || []).filter(o => o.status === 'جديد').length;
-  const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admOpen('')">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
+  const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admBack()">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
   const st = app.querySelector('.stats'); if (st) st.insertAdjacentHTML('beforebegin', tiles);
   admOpen(admSec, true);
 }
 function admOpen(id, keep) {
+  if (!keep && histOn && (id || '') !== admSec) { try { history.replaceState({ ...(history.state || { v: 'admin' }), sec: admSec, y: Math.round(scrollY) }, ''); history.pushState({ v: 'admin', sec: id || '' }, '', '/'); } catch {} }
   admSec = id || ''; const app = $('#app'); if (!app) return;
   app.querySelectorAll('.panel[data-sec]').forEach(p => { p.style.display = admSec && p.dataset.sec === admSec ? '' : 'none'; });
   const adm = app.querySelector('.adm'); if (adm) adm.style.display = admSec ? '' : 'none';
@@ -888,3 +897,9 @@ function admOpen(id, keep) {
   const s = ADM_SECS.find(x => x.id === admSec); const tt = $('#atitle'); if (tt) tt.textContent = s ? s.t : '';
   if (!keep) scrollTo(0, 0);
 }
+
+function admBack() { if (history.state && history.state.sec) history.back(); else admOpen(''); }
+// lazy-load product images: only cards near the screen fetch their picture
+const lazyIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { const el = en.target; lazyIO.unobserve(el); if (el.dataset.bg) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } } }), { rootMargin: '400px 0px' }) : null;
+function lazyBg() { document.querySelectorAll('[data-bg]').forEach(el => { if (!lazyIO) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } else lazyIO.observe(el); }); }
+new MutationObserver(() => lazyBg()).observe(document.getElementById('app'), { childList: true, subtree: true });
