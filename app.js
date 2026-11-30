@@ -801,3 +801,12 @@ window.tkBuild = function (extra, keep) {
 tkBuild(); fetch('/api/ticker').then(r => r.json()).then(t => tkBuild(t.items, t.keepDefault)).catch(() => {});
 
 paintFlags();
+
+// تنبيه التحديث الجديد: بيفحص نسخة المتجر كل شوية، ولو في نسخة أحدث بيظهر شريط "اضغط هنا" والضغطة بتعمل ريفريش لوحدها
+(() => {
+  const m = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=(\d+)/); if (!m) return; const RUNV = m[1]; let shown = false;
+  const show = () => { if (shown || document.getElementById('updbar')) return; shown = true; const b = document.createElement('div'); b.id = 'updbar'; b.dir = 'rtl'; b.setAttribute('role', 'alert');
+    b.innerHTML = '<span>في تحديث جديد للمتجر</span><button type="button">اضغط هنا</button>'; b.querySelector('button').onclick = async () => { b.querySelector('button').disabled = true; b.querySelector('span').textContent = 'جاري التحديث...'; try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch {} location.reload(); }; document.body.appendChild(b); };
+  const chk = async () => { if (shown) return; try { const r = await fetch('/?_=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const t = await r.text(), n = t.match(/app\.js\?v=(\d+)/); if (n && n[1] !== RUNV) show(); } catch {} };
+  setInterval(chk, 120000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') chk(); }); addEventListener('online', chk); window.__chkUpd = chk;
+})();
