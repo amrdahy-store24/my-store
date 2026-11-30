@@ -52,7 +52,10 @@ function syncAdminPass() {
   adm.salt = crypto.randomBytes(16).toString('hex'); adm.hash = hash(process.env.ADMIN_PASS, adm.salt); db.adminPassSync = tag; save(db);
   console.log('admin password synced from ADMIN_PASS env');
 }
-let soonT = null;
+let soonT = null, quietT = null;
+// حفظ هادي لعدّاد المشاهدات: مايغيّرش REV عشان مايظهرش تنبيه التحديث لحد
+function saveQuiet() { if (quietT) return; quietT = setTimeout(() => { quietT = null; const r = REV; save(db); REV = r; }, 5000); }
+const BOT_RE = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|preview|headless|lighthouse|python-requests|curl|wget/i, viewRate = new Map();
 function saveSoon() { if (soonT) return; soonT = setTimeout(() => { soonT = null; save(db); }, 1500); }
 function flushNow() { try { if (soonT) { clearTimeout(soonT); soonT = null; } if (db) save(db); } catch (e) { console.error(e.message); } return chain; }
 const SESS_MS = 7 * 86400000;
@@ -463,6 +466,20 @@ async function api(req, res, url) {
     const list = db.products.filter(pr => by[pr.id]).map(pr => ({ id: pr.id, name: pr.name, count: by[pr.id].length, users: by[pr.id] })).sort((a, b) => b.count - a.count);
     return send(res, 200, { stats: list, total: list.reduce((n, x) => n + x.count, 0) });
   }
+  if (m === 'POST' && p === '/api/view') {
+    const b = await body(req), pid = Number(b.pid), vid = String(b.vid || ''), ua = String(req.headers['user-agent'] || '');
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(vid) || !db.products.some(x => x.id === pid) || BOT_RE.test(ua) || (u && u.role === 'admin')) return send(res, 200, { ok: true });
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), hs = (viewRate.get(ip) || []).filter(t => now - t < 3600000);
+    if (hs.length >= 60) return send(res, 200, { ok: true }); hs.push(now); viewRate.set(ip, hs);
+    if (!db.viewSalt) db.viewSalt = crypto.randomBytes(16).toString('hex');
+    const h = crypto.createHash('sha256').update(db.viewSalt + vid).digest('hex').slice(0, 12); if (!db.views) db.views = {}; if (!db.views[pid]) db.views[pid] = [];
+    if (!db.views[pid].includes(h) && db.views[pid].length < 100000) { db.views[pid].push(h); saveQuiet(); }
+    return send(res, 200, { ok: true });
+  }
+  if (m === 'GET' && p === '/api/views') {
+    if (!u || u.role !== 'admin') throw new Err(404, 'غير موجود');
+    res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { views: Object.fromEntries(db.products.map(x => [x.id, ((db.views || {})[x.id] || []).length])) });
+  }
   if (m === 'GET' && p === '/api/rev') { res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { rev: REV }); }
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: pub(u) });
   if (m === 'GET' && p === '/api/products') {
@@ -653,7 +670,24 @@ function start() { http.createServer(async (req, res) => {
     if (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') {
       const base = process.env.PUBLIC_URL || ('https://' + (req.headers.host || 'tekmoo.onrender.com'));
       res.writeHead(200, { 'Content-Type': url.pathname === '/robots.txt' ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-      return res.end(url.pathname === '/robots.txt' ? `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>\n`);
+      return res.end(url.pathname === '/robots.txt' ? `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>${db.products.filter(x => Object.keys(COUNTRIES).some(c => pPrice(x, c) != null)).map(x => `<url><loc>${base}/p/${x.id}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`);
+    }
+    const pm = /^\/p\/(\d+)\/?$/.exec(url.pathname);
+    if (pm && (req.method === 'GET' || req.method === 'HEAD')) {
+      const base = process.env.PUBLIC_URL || ('https://' + (req.headers.host || 'tekmoo.onrender.com')), p0 = db.products.find(x => x.id === Number(pm[1])), cs = Object.keys(COUNTRIES);
+      const cx = p0 ? (cs.find(c => pPrice(p0, c) != null) || null) : null; let html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+      const ea = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), setM = (re, v) => { html = html.replace(re, v); };
+      html = html.replace('<head>', '<head><base href="/">');
+      if (p0 && cx) {
+        const ttl = p0.name + ' | تِكمو Tekmoo', dsc = (String(p0.description || '').replace(/\s+/g, ' ').trim().slice(0, 155) || ('اطلب ' + p0.name + ' من تِكمو والدفع عند الاستلام.')), cur = COUNTRIES[cx].cur, pr = pPrice(p0, cx), img = galleryOf(p0).length ? base + '/img/' + p0.id + '/0' : base + '/og.png', pu = base + '/p/' + p0.id;
+        setM(/<title>[^<]*<\/title>/, '<title>' + ea(ttl).replace(/&quot;/g, '"') + '</title>'); setM(/(<meta name="description" content=")[^"]*"/, '$1' + ea(dsc) + '"'); setM(/(<link rel="canonical" href=")[^"]*"/, '$1' + pu + '"');
+        setM(/(<meta property="og:title" content=")[^"]*"/, '$1' + ea(ttl) + '"'); setM(/(<meta property="og:description" content=")[^"]*"/, '$1' + ea(dsc) + '"'); setM(/(<meta property="og:url" content=")[^"]*"/, '$1' + pu + '"'); setM(/(<meta property="og:image" content=")[^"]*"/, '$1' + img + '"'); setM(/(<meta property="og:type" content=")website"/, '$1product"');
+        setM(/(<meta name="twitter:title" content=")[^"]*"/, '$1' + ea(ttl) + '"'); setM(/(<meta name="twitter:description" content=")[^"]*"/, '$1' + ea(dsc) + '"'); setM(/(<meta name="twitter:image" content=")[^"]*"/, '$1' + img + '"');
+        const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p0.name, description: dsc, image: [img], sku: String(p0.id), offers: { '@type': 'Offer', url: pu, priceCurrency: cur, price: String(pr), availability: p0.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', itemCondition: 'https://schema.org/NewCondition' } };
+        html = html.replace('</head>', '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script></head>');
+        html = html.replace('<body>', '<body><noscript><h1>' + ea(p0.name) + '</h1><p>' + ea(dsc) + '</p></noscript>');
+      } else { setM(/(<meta name="robots" content=")[^"]*"/, '$1noindex"'); }
+      res.writeHead(p0 && cx ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(req.method === 'HEAD' ? undefined : html);
     }
     const f = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
     const fp = ['index.html','style.css','app.js','i18n.js','categories.js','sw.js','manifest.webmanifest','favicon.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','og.png','flag-eg.svg','flag-sa.svg','flag-ae.svg','flag-iq.svg','flag-om.svg'].includes(f) ? path.join(__dirname, f) : '/nonexistent';

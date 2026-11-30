@@ -140,8 +140,8 @@ let repNext = false;
 const goR = (v, a) => { repNext = true; return go(v, a); };
 async function go0(v, arg, quiet, pop) {
   const rp = repNext; repNext = false;
-  if (rp && histOn && !pop) { try { history.replaceState({ v }, ''); } catch (e) {} }
-  else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, ''); } catch (e) {} }
+  if (rp && histOn && !pop) { try { history.replaceState({ v }, '', '/'); } catch (e) {} }
+  else if (!quiet && !pop && histOn && (v !== view || arg !== curArg)) { try { history.pushState({ v, arg: (typeof arg === 'string' || typeof arg === 'number') ? arg : undefined }, '', v === 'prod' && /^\d+$/.test(String(arg)) ? '/p/' + arg : '/'); } catch (e) {} }
   curArg = arg;
   if (!dataAt || v === 'admin') await loadData(); else if (!quiet && Date.now() - dataAt > 15000 && v !== 'login' && v !== 'register' && v !== 'forgot') refreshBg();
   const ch = v !== view; view = v; nav(); const f = flash; flash = '';
@@ -321,9 +321,8 @@ function shop(f) {
 }
 let after = null;
 function needLogin(next, text) { after = next; flash = msg(text); go('login'); }
-function openProd(id) { if (!me) return needLogin({ v: 'prod', a: id }, 'سجّل دخولك الأول عشان تشوف تفاصيل المنتج'); go('prod', id); }
+function openProd(id) { go('prod', id); }
 function addCart(id, back) {
-  if (!me) return needLogin({ v: 'prod', a: id }, 'لازم تسجّل دخول الأول عشان تطلب');
   const p = products.find(x => x.id === id && vis(x)), it = cart.find(x => x.id === id), q = (it ? it.qty : 0) + 1;
   if (!p || q > p.stock) { flash = msg('وصلت للحد الأقصى المتاح من المنتج ده'); return back ? go('prod', id) : go('shop'); }
   if (it) it.qty = q; else cart.push({ id, qty: 1 }); saveCart(); flash = msg('اتضاف للسلة ✓', 'ok'); back ? go('prod', id) : go('shop');
@@ -331,11 +330,12 @@ function addCart(id, back) {
 function prodView(f, id) {
   const p = products.find(x => x.id === id && vis(x));
   if (!p) { flash = msg('المنتج مش موجود'); return go('shop'); }
+  trackView(id);
   const lines = String(p.description || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const specs = lines.filter(l => /^[^:：]{1,30}[:：]\s*\S/.test(l)).map(l => l.split(/[:：]/)), desc = lines.filter(l => !/^[^:：]{1,30}[:：]\s*\S/.test(l));
   const st = p.stock < 1 ? '<span class="stk o">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="stk l">باقي ${p.stock} فقط</span>` : '<span class="stk g">متوفر</span>';
   $('#app').innerHTML = f + `<a class="back" onclick="go('shop')">→ رجوع للمنتجات</a><div class="pd">${slider(p)}
-  <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : priceHtml(p) + (cHasOff(p) ? `<span class="pdoff">-${cPct(p)}%</span>` : '')}</div>${st}${dealBox(p)}<div style="margin:10px 0">${heartBtn(p.id, 'pdh')}</div>
+  <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div id="pvw" data-id="${p.id}"></div><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : priceHtml(p) + (cHasOff(p) ? `<span class="pdoff">-${cPct(p)}%</span>` : '')}</div>${st}${dealBox(p)}<div style="margin:10px 0">${heartBtn(p.id, 'pdh')}</div>
   ${desc.length ? `<h4>الوصف</h4><p class="pdd">${desc.map(esc).join('<br>')}</p>` : ''}
   ${specs.length ? `<h4>المواصفات</h4><table class="spec">${specs.map(r => `<tr><th>${esc(r[0].trim())}</th><td>${esc(r.slice(1).join(':').trim())}</td></tr>`).join('')}</table>` : ''}
   <div class="cod" style="margin:14px 0">${ic('cash', 18)} الدفع عند الاستلام</div>
@@ -386,7 +386,7 @@ function cartView(f) {
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">سلة المشتريات</h2><div class="cartwrap"><div class="panel">${rows}</div><div class="panel sum"><h2>ملخص الطلب</h2>
   <div class="ln"><span>عدد القطع</span><span>${cartCount()}</span></div><div class="ln"><span>المنتجات</span><span id="subt" data-v="${total}">${cm(total)}</span></div><div class="ln"><span>التوصيل</span><span id="shipv">اختار المحافظة</span></div><div class="ln big"><span>الإجمالي</span><span id="totv">${cm(total)}</span></div>
   ${me ? `${COUNTRY !== 'EG' && !regList().length ? '<p class="small" style="color:var(--bad,#c33)">الطلب لـ' + cnm(COUNTRY) + ' لسه مش متاح، كلّم حد على واتساب.</p>' : ''}${areaSel()}<label>الاسم بالكامل</label><input id="nm" autocomplete="name" placeholder="الاسم الأول واسم العيلة" value="${esc(lsg('o_nm'))}"><label>العنوان بالتفصيل</label><textarea id="addr" rows="2" autocomplete="street-address" placeholder="المدينة، الحي، الشارع، رقم العمارة والدور والشقة، وأقرب علامة مميزة" style="min-height:72px">${esc(lsg('o_ad'))}</textarea><label>رقم التليفون</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}" value="${esc(lsg('o_ph'))}"><label>رقم تليفون تاني <span class="small">(اختياري، عشان نوصلك لو الأول مردش)</span></label><input id="ph2" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}" value="${esc(lsg('o_ph2'))}"><div id="m"></div><div class="cod">${ic('cash', 18)} الدفع عند الاستلام</div>${bad ? `<p class="small" style="color:var(--bad,#c33)">فيه منتج في السلة مش متاح في ${cnm(COUNTRY)} حاليًا، احذفه عشان تكمل.</p>` : ''}<button class="btn wide" ${bad || (COUNTRY !== 'EG' && !regList().length) ? 'disabled' : ''} onclick="checkout()">تأكيد الطلب</button>`
-       : '<p class="small">لازم تسجل دخول عشان تكمل الطلب.</p><button class="btn wide" onclick="go(\'login\')">دخول</button>'}</div></div>`;
+       : '<p class="small">سجّل دخولك عشان تكمّل الطلب، والسلة بتاعتك محفوظة.</p><button class="btn wide" onclick="needLogin({ v: \'cart\' }, \'سجّل دخولك عشان تكمّل الطلب\')">دخول / حساب جديد</button>'}</div></div>`;
   shipPick(($('#area') || {}).value || '');
 }
 function setQty(id, q) { q = parseInt(q, 10) || 0; const p = products.find(x => x.id === id);
@@ -645,7 +645,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } await go(v0, a0, true); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
+(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } { const pm = /^\/p\/(\d+)\/?$/.exec(location.pathname); if (pm) { const pid = +pm[1]; if (products.some(p => p.id === pid && vis(p))) { v0 = 'prod'; a0 = pid; try { history.replaceState({ v: 'prod', arg: pid }, '', '/p/' + pid); } catch {} } else { v0 = 'shop'; a0 = undefined; try { history.replaceState({ v: 'shop' }, '', '/'); } catch {} } } } await go(v0, a0, true); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;
@@ -808,3 +808,23 @@ paintFlags();
   const chk = async () => { try { const r = await fetch('/?_=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const t = await r.text(), n = t.match(/app\.js\?v=(\d+)/); if (n && n[1] !== RUNV) livePill(true); } catch {} };
   setInterval(chk, 120000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') chk(); }); addEventListener('online', chk); window.__chkUpd = chk;
 })();
+
+// عدّاد المشاهدات الفريدة (للأدمن بس): كل زائر بيتحسب مرة واحدة لكل منتج
+function trackView(id) {
+  try {
+    if (me && me.role === 'admin') return;
+    let vid = localStorage.getItem('vid');
+    if (!vid) { vid = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).replace(/[^A-Za-z0-9_-]/g, ''); while (vid.length < 16) vid += 'x'; localStorage.setItem('vid', vid); }
+    const seen = JSON.parse(localStorage.getItem('vseen') || '[]'); if (seen.includes(id)) return;
+    fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: id, vid }), keepalive: true }).then(r => { if (r.ok) { seen.push(id); localStorage.setItem('vseen', JSON.stringify(seen.slice(-500))); } }).catch(() => {});
+  } catch {}
+}
+let VIEWS = null, VIEWS_AT = 0, vwT = 0;
+const EYE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+async function paintViews() {
+  if (!me || me.role !== 'admin') return;
+  if (!VIEWS || Date.now() - VIEWS_AT > 20000) { try { const r = await api('/api/views'); VIEWS = r.views || {}; VIEWS_AT = Date.now(); } catch { return; } }
+  document.querySelectorAll('.card[data-id]').forEach(c => { if (c.querySelector('.vw')) return; const s = document.createElement('span'); s.className = 'vw'; s.title = 'مشاهدات فريدة (للأدمن فقط)'; s.innerHTML = EYE + ' ' + (VIEWS[c.dataset.id] || 0); (c.querySelector('.img') || c).appendChild(s); });
+  const pv = document.getElementById('pvw'); if (pv && !pv.firstChild) pv.innerHTML = '<span class="vw2">' + EYE + ' ' + (VIEWS[pv.dataset.id] || 0) + ' مشاهدة فريدة (للأدمن بس)</span>';
+}
+new MutationObserver(() => { clearTimeout(vwT); vwT = setTimeout(() => { paintViews().catch(() => {}); }, 150); }).observe(document.body, { childList: true, subtree: true });
