@@ -108,10 +108,24 @@ function need(u, role) { if (!u) throw new Err(401, 'سجّل دخولك الأ�
 
 // ردود الشات التلقائي (قابلة للتعديل من لوحة التحكم). k = كلمات مفتاحية للمطابقة
 const COUNTRIES = { EG: { ar: 'مصر', en: 'Egypt', cur: 'EGP', sym: 'ج.م' }, SA: { ar: 'السعودية', en: 'Saudi Arabia', cur: 'SAR', sym: 'ر.س' }, AE: { ar: 'الإمارات', en: 'UAE', cur: 'AED', sym: 'د.إ' }, IQ: { ar: 'العراق', en: 'Iraq', cur: 'IQD', sym: 'د.ع' }, OM: { ar: 'عُمان', en: 'Oman', cur: 'OMR', sym: 'ر.ع' } };
-const TG_API = process.env.TG_API || 'https://api.telegram.org';
-const tgCfg = () => (db.notify && db.notify.tgToken && db.notify.tgChat) ? db.notify : null;
-async function tgCall(token, method, body) { const r = await fetch(`${TG_API}/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(8000) }); return r.json().catch(() => ({})); }
-async function tgSend(text) { const c = tgCfg(); if (!c) return false; try { const j = await tgCall(c.tgToken, 'sendMessage', { chat_id: c.tgChat, text }); return !!j.ok; } catch { return false; } }
+const pushState = () => (db.push = db.push || {});
+function vapid() {
+  const st = pushState(); if (st.vapid) return st.vapid;
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }), j = publicKey.export({ format: 'jwk' });
+  st.vapid = { pub: Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]).toString('base64url'), priv: privateKey.export({ type: 'pkcs8', format: 'pem' }) }; save(db); return st.vapid;
+}
+function vapidJwt(aud) {
+  const v = vapid(), h = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })).toString('base64url'), c = Buffer.from(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.PUSH_SUBJECT || 'mailto:whatsapp2024000@gmail.com' })).toString('base64url');
+  return h + '.' + c + '.' + crypto.sign('sha256', Buffer.from(h + '.' + c), { key: v.priv, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+}
+async function pushAll() {
+  const st = pushState(), subs = st.subs || []; if (!subs.length) return 0; let ok = 0, dead = [];
+  await Promise.all(subs.map(async sb => { try {
+    const r = await fetch(sb.endpoint, { method: 'POST', headers: { Authorization: 'vapid t=' + vapidJwt(new URL(sb.endpoint).origin) + ', k=' + vapid().pub, TTL: '86400', Urgency: 'high' }, signal: AbortSignal.timeout(10000) });
+    if (r.ok) ok++; else if (r.status === 404 || r.status === 410) dead.push(sb.endpoint);
+  } catch {} }));
+  if (dead.length) { st.subs = subs.filter(x => !dead.includes(x.endpoint)); save(db); } return ok;
+}
 const maskName = n => { n = String(n || ''); return n.slice(0, 2) + '***'; };
 const ratingOf = pid => { const rs = (db.reviews || []).filter(r => r.pid === pid); return { n: rs.length, avg: rs.length ? Math.round(rs.reduce((a, r) => a + r.rating, 0) / rs.length * 10) / 10 : 0 }; };
 const cc = v => { v = String(v || '').toUpperCase(); return COUNTRIES[v] ? v : ''; };
@@ -502,7 +516,7 @@ async function api(req, res, url) {
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
     const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
     db.orders.push(order); save(db);
-    tgSend('🛒 طلب جديد #' + order.id + '\n' + name + ' • ' + phone + '\n' + sh.area + '\n' + items.map(i => i.name + ' × ' + i.qty).join('، ') + '\nالإجمالي: ' + order.total + ' ' + order.sym).catch(() => {}); return send(res, 201, { order });
+    pushAll().catch(() => {}); return send(res, 201, { order });
   }
   if (m === 'GET' && p === '/api/orders') { need(u); return send(res, 200, { orders: (u.role === 'admin' ? db.orders : db.orders.filter(o => o.userId === u.id)).slice().reverse() }); }
   mt = /^\/api\/orders\/(\d+)\/status$/.exec(p);
@@ -538,19 +552,17 @@ async function api(req, res, url) {
     need(u, 'admin'); const os = db.orders, last = os.length ? os[os.length - 1] : null;
     return send(res, 200, { max: last ? last.id : 0, n: os.filter(o => o.status === 'جديد').length, last: last ? { id: last.id, name: last.name, total: last.total, sym: last.sym } : null });
   }
-  if (m === 'GET' && p === '/api/notify') { need(u, 'admin'); const c = tgCfg(); return send(res, 200, { telegram: !!c }); }
-  if (m === 'PUT' && p === '/api/notify') {
-    need(u, 'admin'); const tok = String((await body(req)).token || '').trim();
-    if (!/^\d{5,12}:[A-Za-z0-9_-]{30,50}$/.test(tok)) throw new Err(400, 'التوكن شكله مش صح، انسخه من BotFather زي ما هو');
-    let me2; try { me2 = await tgCall(tok, 'getMe'); } catch { me2 = {}; } if (!me2.ok) throw new Err(400, 'تليجرام رفض التوكن ده، اتأكد إنك نسخته كامل');
-    let up; try { up = await tgCall(tok, 'getUpdates', { limit: 20 }); } catch { up = {}; }
-    const msgs = ((up && up.result) || []).map(x => x.message && x.message.chat).filter(Boolean), ch = msgs.length ? msgs[msgs.length - 1] : null;
-    if (!ch) throw new Err(409, 'التوكن سليم. افتح البوت @' + ((me2.result || {}).username || '') + ' على تليجرام واكتب له /start وبعدين دوس حفظ تاني');
-    db.notify = { tgToken: tok, tgChat: ch.id }; save(db);
-    const sent = await tgSend('✅ تمام، إشعارات الطلبات الجديدة شغالة على الشات ده.'); return send(res, 200, { telegram: true, sent });
+  if (m === 'GET' && p === '/api/push/key') { need(u, 'admin'); return send(res, 200, { key: vapid().pub }); }
+  if (m === 'GET' && p === '/api/push') { need(u, 'admin'); const e = new URL(req.url, 'http://x').searchParams.get('e') || '', subs = pushState().subs || []; return send(res, 200, { count: subs.length, mine: !!e && subs.some(x => x.endpoint === e) }); }
+  if (m === 'POST' && p === '/api/push/subscribe') {
+    need(u, 'admin'); const ep = String((await body(req)).endpoint || '');
+    if (!/^https:\/\/[^\s]{10,1000}$/.test(ep)) throw new Err(400, 'اشتراك غير صالح');
+    const st = pushState(); st.subs = (st.subs || []).filter(x => x.endpoint !== ep); st.subs.push({ endpoint: ep, at: new Date().toISOString() }); if (st.subs.length > 10) st.subs = st.subs.slice(-10);
+    save(db); return send(res, 200, { count: st.subs.length });
   }
-  if (m === 'DELETE' && p === '/api/notify') { need(u, 'admin'); db.notify = {}; save(db); return send(res, 200, { telegram: false }); }
-  if (m === 'POST' && p === '/api/notify/test') { need(u, 'admin'); if (!tgCfg()) throw new Err(400, 'تليجرام مش متوصل'); return send(res, 200, { sent: await tgSend('🔔 ده اختبار إشعار من متجر تِكمو.') }); }
+  if (m === 'POST' && p === '/api/push/unsubscribe') { need(u, 'admin'); const ep = String((await body(req)).endpoint || ''), st = pushState(); st.subs = (st.subs || []).filter(x => x.endpoint !== ep); save(db); return send(res, 200, { count: st.subs.length }); }
+  if (m === 'POST' && p === '/api/push/test') { need(u, 'admin'); return send(res, 200, { sent: await pushAll() }); }
+  if (m === 'GET' && p === '/api/push/latest') { res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { title: 'تِكمو', body: 'وصلك طلب جديد، افتح الأدمن وشوفه' }); }
   if (m === 'GET' && p === '/api/ticker') { const t = db.ticker || {}; return send(res, 200, { items: Array.isArray(t.items) ? t.items : [], keepDefault: t.keepDefault !== false }); }
   if (m === 'PUT' && p === '/api/ticker') {
     need(u, 'admin'); const b = await body(req), arr = Array.isArray(b.items) ? b.items : [];
