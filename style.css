@@ -428,3 +428,8 @@ html[data-theme=dark] .srt select,html[data-theme=dark] .srt input{background:#0
 .shr a,.shr button{padding:7px 14px;border-radius:99px;border:1px solid rgba(124,108,255,.35);background:transparent;color:inherit;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
 .relh{margin:26px 0 12px;font-weight:800}
 .fsok{color:#16a34a;font-weight:800}
+.atiles{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:0 0 18px}.atiles+.stats .stat{padding:12px 14px}.atiles+.stats .stat b{font-size:21px}@media(min-width:760px){.atiles{grid-template-columns:repeat(4,1fr)}}
+.atile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:116px;padding:16px 10px;border-radius:20px;border:1px solid rgba(124,108,255,.28);background:#fff;color:inherit;font:inherit;cursor:pointer;box-shadow:var(--sh);transition:transform .15s}
+.atile:active{transform:scale(.97)}.atile i{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;color:#fff;background:linear-gradient(135deg,#7c6cff,#ff9a5a)}.atile b{font-size:15px;font-weight:800;text-align:center}
+.atile em{position:absolute;top:10px;left:10px;font-style:normal;font-size:12px;font-weight:800;padding:3px 9px;border-radius:99px;background:#e8523f;color:#fff}
+html[data-theme=dark] .atile{background:#0f1530}

@@ -15,7 +15,7 @@ const grads = ['#6d5efc,#8b7bff', '#0ea5a4,#34d399', '#f59e0b,#fb7185', '#2563eb
 const ph = id => `background:linear-gradient(135deg,${grads[id % grads.length]})`;
 const imgStyle = p => p.image ? `background-image:url('${esc(p.image)}')` : ph(p.id);
 const imgIn = p => p.image ? '' : ic('bag', 46);
-let view = 'shop';
+let view = 'shop'; let admSec = '';
 const SUN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>', MOON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>';
 function paintTheme() { const d = document.documentElement.getAttribute('data-theme') === 'dark'; const b = $('#tg'); if (b) { b.innerHTML = d ? SUN : MOON; b.title = d ? 'الوضع الفاتح' : 'الوضع الداكن'; } }
 function toggleTheme() { const d = document.documentElement.getAttribute('data-theme') === 'dark'; if (d) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', 'dark'); try { localStorage.setItem('theme', d ? 'light' : 'dark'); } catch {} paintTheme(); }
@@ -85,7 +85,7 @@ function applyDrafts() {
   els.sort((a, b) => (/^(checkbox|radio)$/.test(b[1].type) || b[1].tagName === 'SELECT' ? 1 : 0) - (/^(checkbox|radio)$/.test(a[1].type) || a[1].tagName === 'SELECT' ? 1 : 0));
   for (const [k, el] of els) { const d = drafts[k]; if ('c' in d) { if (el.checked !== d.c) { el.checked = d.c; el.dispatchEvent(new Event('change', { bubbles: true })); } } else if (el.value !== d.v) { el.value = d.v; el.dispatchEvent(new Event('input', { bubbles: true })); } }
 }
-async function go(v, arg, quiet, pop) { const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} try { cardsStart(); clearInterval(glT); } catch {} return r; }
+async function go(v, arg, quiet, pop) { if (v !== 'admin') admSec = ''; const r = await go0(v, arg, quiet, pop); try { applyDrafts(); saveState(); } catch {} try { cardsStart(); clearInterval(glT); } catch {} return r; }
 let scT; addEventListener('scroll', () => { clearTimeout(scT); scT = setTimeout(saveState, 250); }, { passive: true }); addEventListener('pagehide', saveState);
 const OVL = '#menu,#catsheet,.odm,.lb,#pksh,#pkpromo,#ordm,#cxm,#vism,.pksh';
 let liveRev = null, liveBusy = false, livePend = false, sigs = {};
@@ -153,7 +153,7 @@ async function go0(v, arg, quiet, pop) {
   if (v === 'forgot') return forgotView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
-  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel).then(extraPanels);
+  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel).then(extraPanels).then(admTiles);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
 const CATN = {}; CATS.forEach(c => { CATN[c.id] = { id: c.id, name: c.name, parent: '' }; c.children.forEach(s => { CATN[s.id] = { id: s.id, name: s.name, parent: c.id }; }); });
@@ -859,3 +859,32 @@ const cpUp = r => { $('#cplist').innerHTML = cpList(r.coupons); };
 async function cpAdd() { try { const r = await api('/api/coupons', 'POST', { code: $('#nc_code').value, type: $('#nc_type').value, value: ad($('#nc_val').value), country: $('#nc_cn').value, min: ad($('#nc_min').value || '0'), maxUses: ad($('#nc_max').value || '0'), exp: $('#nc_exp').value }); cpUp(r); ['nc_code', 'nc_val', 'nc_min', 'nc_max', 'nc_exp'].forEach(k => $('#' + k).value = ''); $('#cpmsg').innerHTML = msg('اتضاف الكود ✓', 'ok'); } catch (e) { $('#cpmsg').innerHTML = msg(e.message); } }
 async function cpTog(code, on) { try { cpUp(await api('/api/coupons/' + encodeURIComponent(code), 'PUT', { on })); } catch (e) { $('#cpmsg').innerHTML = msg(e.message); } }
 async function cpDel(code) { if (!confirm('تمسح الكود ' + code + '؟')) return; try { cpUp(await api('/api/coupons/' + encodeURIComponent(code), 'DELETE')); } catch (e) { $('#cpmsg').innerHTML = msg(e.message); } }
+
+const ADM_SECS = [
+  { id: 'orders', t: 'الطلبات', i: 'box', m: ['الطلبات ('] },
+  { id: 'prods', t: 'المنتجات', i: 'bag', m: ['المنتجات ('] },
+  { id: 'add', t: 'إضافة منتج', i: 'plus', m: ['إضافة منتج', 'تعديل منتج'] },
+  { id: 'cust', t: 'العملاء', i: 'user', m: ['العملاء المسجلين', 'المنتجات المفضّلة'] },
+  { id: 'ship', t: 'الشحن والخصومات', i: 'truck', m: ['مصاريف الشحن', 'الشحن المجاني'] },
+  { id: 'mkt', t: 'العروض والتواصل', i: 'spark', m: ['شرائح العروض', 'إعلانات للعملاء', 'شريط الأخبار', 'ردود الشات'] },
+  { id: 'set', t: 'الأمان والإشعارات', i: 'gear', m: ['حماية الأدمن', 'إشعارات الطلبات'] }
+];
+function admTiles() {
+  const app = $('#app'); if (!app || view !== 'admin') return;
+  const panels = [...app.querySelectorAll('.panel')];
+  const sec = p => { const h = (p.querySelector('h2') || {}).textContent || ''; const t = h.trim(); const s = ADM_SECS.find(s => s.m.some(x => t.startsWith(x))); return s ? s.id : ''; };
+  panels.forEach(p => { p.dataset.sec = sec(p); });
+  if (editing) admSec = 'add';
+  const nNew = (window.ORD || []).filter(o => o.status === 'جديد').length;
+  const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admOpen('')">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
+  const st = app.querySelector('.stats'); if (st) st.insertAdjacentHTML('beforebegin', tiles);
+  admOpen(admSec, true);
+}
+function admOpen(id, keep) {
+  admSec = id || ''; const app = $('#app'); if (!app) return;
+  app.querySelectorAll('.panel[data-sec]').forEach(p => { p.style.display = admSec && p.dataset.sec === admSec ? '' : 'none'; });
+  const adm = app.querySelector('.adm'); if (adm) adm.style.display = admSec ? '' : 'none';
+  const T = $('#atiles'), B = $('#aback'), S = app.querySelector('.stats'); if (T) T.style.display = admSec ? 'none' : ''; if (B) B.style.display = admSec ? '' : 'none'; if (S) S.style.display = admSec ? 'none' : '';
+  const s = ADM_SECS.find(x => x.id === admSec); const tt = $('#atitle'); if (tt) tt.textContent = s ? s.t : '';
+  if (!keep) scrollTo(0, 0);
+}
