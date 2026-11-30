@@ -655,7 +655,7 @@ function start() { http.createServer(async (req, res) => {
       return res.end(url.pathname === '/robots.txt' ? `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>\n`);
     }
     const f = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
-    const fp = ['index.html','style.css','app.js','i18n.js','categories.js','sw.js','manifest.webmanifest','favicon.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','og.png'].includes(f) ? path.join(__dirname, f) : '/nonexistent';
+    const fp = ['index.html','style.css','app.js','i18n.js','categories.js','sw.js','manifest.webmanifest','favicon.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','og.png','flag-eg.svg','flag-sa.svg','flag-ae.svg','flag-iq.svg','flag-om.svg'].includes(f) ? path.join(__dirname, f) : '/nonexistent';
     if (!fs.existsSync(fp)) { res.writeHead(404); return res.end('404'); }
     const ext = path.extname(fp), versioned = url.searchParams.has('v') && ext !== '.html';
     const noCache = ext === '.html' || f === 'sw.js' || f === 'manifest.webmanifest';
