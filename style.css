@@ -421,3 +421,9 @@ html[data-theme=dark] .odx,html[data-theme=dark] .od-b{background:#10162f}
 .card .img .vw{position:absolute;top:8px;left:8px;z-index:3;display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;background:rgba(15,23,42,.72);color:#fff;font-size:12px;font-weight:700;backdrop-filter:blur(4px)}
 #pvw .vw2{display:inline-flex;align-items:center;gap:6px;margin:6px 0;padding:4px 12px;border-radius:999px;background:rgba(124,108,255,.14);color:#5b4bd6;font-size:13px;font-weight:700}
 .card .img .vw svg{width:14px;height:14px;stroke-width:2;flex:none}
+
+.srt{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}.srt select,.srt input{margin:0;flex:1;min-width:92px;padding:10px 12px;border-radius:12px;font-size:14px;background:#fff}
+html[data-theme=dark] .srt select,html[data-theme=dark] .srt input{background:#0f1530}
+.shr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0;font-size:14px}.shr span{font-weight:800;margin-inline-end:4px}
+.shr a,.shr button{padding:7px 14px;border-radius:99px;border:1px solid rgba(124,108,255,.35);background:transparent;color:inherit;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.relh{margin:26px 0 12px;font-weight:800}
