@@ -83,7 +83,7 @@ function resolveImgs(prod, old) {
 function galleryOf(p) { const g = Array.isArray(p.images) && p.images.length ? p.images : (p.image ? [p.image] : []); return g; }
 function pubProd(p) {
   const g = galleryOf(p), imgs = g.map((src, i) => imgUrl(p, i, src));
-  return { ...p, images: imgs, image: imgs[0] || '' };
+  return { ...p, images: imgs, image: imgs[0] || '', rating: ratingOf(p.id) };
 }
 function send(res, code, obj, headers = {}) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
@@ -108,6 +108,12 @@ function need(u, role) { if (!u) throw new Err(401, 'سجّل دخولك الأ�
 
 // ردود الشات التلقائي (قابلة للتعديل من لوحة التحكم). k = كلمات مفتاحية للمطابقة
 const COUNTRIES = { EG: { ar: 'مصر', en: 'Egypt', cur: 'EGP', sym: 'ج.م' }, SA: { ar: 'السعودية', en: 'Saudi Arabia', cur: 'SAR', sym: 'ر.س' }, AE: { ar: 'الإمارات', en: 'UAE', cur: 'AED', sym: 'د.إ' }, IQ: { ar: 'العراق', en: 'Iraq', cur: 'IQD', sym: 'د.ع' }, OM: { ar: 'عُمان', en: 'Oman', cur: 'OMR', sym: 'ر.ع' } };
+const TG_API = process.env.TG_API || 'https://api.telegram.org';
+const tgCfg = () => (db.notify && db.notify.tgToken && db.notify.tgChat) ? db.notify : null;
+async function tgCall(token, method, body) { const r = await fetch(`${TG_API}/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(8000) }); return r.json().catch(() => ({})); }
+async function tgSend(text) { const c = tgCfg(); if (!c) return false; try { const j = await tgCall(c.tgToken, 'sendMessage', { chat_id: c.tgChat, text }); return !!j.ok; } catch { return false; } }
+const maskName = n => { n = String(n || ''); return n.slice(0, 2) + '***'; };
+const ratingOf = pid => { const rs = (db.reviews || []).filter(r => r.pid === pid); return { n: rs.length, avg: rs.length ? Math.round(rs.reduce((a, r) => a + r.rating, 0) / rs.length * 10) / 10 : 0 }; };
 const cc = v => { v = String(v || '').toUpperCase(); return COUNTRIES[v] ? v : ''; };
 const pReg = (p, c) => c === 'EG' ? (p.price == null || p.price === '' || !(Number(p.price) >= 0) ? null : Number(p.price)) : (p.prices && Number(p.prices[c]) > 0 ? Number(p.prices[c]) : null);
 const offOf = (p, c) => (p.offer && p.offer.on) ? (c === 'EG' ? Number(p.offer.price) : Number((p.offer.prices || {})[c])) : 0;
@@ -494,15 +500,16 @@ async function api(req, res, url) {
     const phone = okPh(b.phone); if (!phone) throw new Err(400, country === 'EG' ? 'رقم التليفون لازم يكون رقم موبايل مصري صحيح، زي 01012345678' : 'رقم التليفون غير صحيح');
     let phone2 = ''; if (String(b.phone2 || '').trim()) { phone2 = okPh(b.phone2); if (!phone2) throw new Err(400, 'رقم التليفون التاني مش صحيح'); if (phone2 === phone) throw new Err(400, 'الرقم التاني نفس الرقم الأول'); }
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
-    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString() };
-    db.orders.push(order); save(db); return send(res, 201, { order });
+    const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, total: items.reduce((s, i) => s + i.price * i.qty, 0) + sh.fee, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
+    db.orders.push(order); save(db);
+    tgSend('🛒 طلب جديد #' + order.id + '\n' + name + ' • ' + phone + '\n' + sh.area + '\n' + items.map(i => i.name + ' × ' + i.qty).join('، ') + '\nالإجمالي: ' + order.total + ' ' + order.sym).catch(() => {}); return send(res, 201, { order });
   }
   if (m === 'GET' && p === '/api/orders') { need(u); return send(res, 200, { orders: (u.role === 'admin' ? db.orders : db.orders.filter(o => o.userId === u.id)).slice().reverse() }); }
   mt = /^\/api\/orders\/(\d+)\/status$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const o = db.orders.find(x => x.id == mt[1]); if (!o) throw new Err(404, 'الطلب مش موجود');
     const s = (await body(req)).status; if (!['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].includes(s)) throw new Err(400, 'حالة غير صحيحة');
-    o.status = s; save(db); return send(res, 200, { order: o });
+    if (o.status !== s) { (o.hist = o.hist || []).push({ s, at: new Date().toISOString() }); } o.status = s; save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)\/discount$/.exec(p);
   if (mt && m === 'PUT') {
@@ -519,7 +526,7 @@ async function api(req, res, url) {
     if (o.status === 'ملغي') return send(res, 200, { order: o });
     if (o.status !== 'جديد') throw new Err(409, 'الطلب حالته اتغيّرت ومينفعش يتلغي من هنا دلوقتي، كلّمنا على واتساب');
     for (const it of o.items) { const pr = db.products.find(x => x.id === it.id); if (pr) pr.stock += it.qty; }
-    o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); save(db); return send(res, 200, { order: o });
+    (o.hist = o.hist || []).push({ s: 'ملغي', at: new Date().toISOString() }); o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)$/.exec(p);
   if (mt && m === 'DELETE') {
@@ -527,6 +534,44 @@ async function api(req, res, url) {
     if (db.orders[i].status !== 'ملغي') throw new Err(400, 'ينفع تمسح الطلبات الملغية بس');
     db.orders.splice(i, 1); save(db); return send(res, 200, { ok: true });
   }
+  if (m === 'GET' && p === '/api/orders-summary') {
+    need(u, 'admin'); const os = db.orders, last = os.length ? os[os.length - 1] : null;
+    return send(res, 200, { max: last ? last.id : 0, n: os.filter(o => o.status === 'جديد').length, last: last ? { id: last.id, name: last.name, total: last.total, sym: last.sym } : null });
+  }
+  if (m === 'GET' && p === '/api/notify') { need(u, 'admin'); const c = tgCfg(); return send(res, 200, { telegram: !!c }); }
+  if (m === 'PUT' && p === '/api/notify') {
+    need(u, 'admin'); const tok = String((await body(req)).token || '').trim();
+    if (!/^\d{5,12}:[A-Za-z0-9_-]{30,50}$/.test(tok)) throw new Err(400, 'التوكن شكله مش صح، انسخه من BotFather زي ما هو');
+    let me2; try { me2 = await tgCall(tok, 'getMe'); } catch { me2 = {}; } if (!me2.ok) throw new Err(400, 'تليجرام رفض التوكن ده، اتأكد إنك نسخته كامل');
+    let up; try { up = await tgCall(tok, 'getUpdates', { limit: 20 }); } catch { up = {}; }
+    const msgs = ((up && up.result) || []).map(x => x.message && x.message.chat).filter(Boolean), ch = msgs.length ? msgs[msgs.length - 1] : null;
+    if (!ch) throw new Err(409, 'التوكن سليم. افتح البوت @' + ((me2.result || {}).username || '') + ' على تليجرام واكتب له /start وبعدين دوس حفظ تاني');
+    db.notify = { tgToken: tok, tgChat: ch.id }; save(db);
+    const sent = await tgSend('✅ تمام، إشعارات الطلبات الجديدة شغالة على الشات ده.'); return send(res, 200, { telegram: true, sent });
+  }
+  if (m === 'DELETE' && p === '/api/notify') { need(u, 'admin'); db.notify = {}; save(db); return send(res, 200, { telegram: false }); }
+  if (m === 'POST' && p === '/api/notify/test') { need(u, 'admin'); if (!tgCfg()) throw new Err(400, 'تليجرام مش متوصل'); return send(res, 200, { sent: await tgSend('🔔 ده اختبار إشعار من متجر تِكمو.') }); }
+  if (m === 'GET' && p === '/api/ticker') { const t = db.ticker || {}; return send(res, 200, { items: Array.isArray(t.items) ? t.items : [], keepDefault: t.keepDefault !== false }); }
+  if (m === 'PUT' && p === '/api/ticker') {
+    need(u, 'admin'); const b = await body(req), arr = Array.isArray(b.items) ? b.items : [];
+    const items = arr.map(x => String(x || '').trim().replace(/\s+/g, ' ').slice(0, 200)).filter(Boolean); if (items.length > 20) throw new Err(400, 'أقصى عدد 20 سطر');
+    db.ticker = { items, keepDefault: b.keepDefault !== false }; save(db); return send(res, 200, db.ticker);
+  }
+  if (m === 'GET' && p === '/api/reviews') {
+    const pid = parseInt(new URL(req.url, 'http://x').searchParams.get('pid'), 10), rs = (db.reviews || []).filter(r => r.pid === pid).slice().reverse();
+    const can = !!u && u.role === 'customer' && db.orders.some(o => o.userId === u.id && o.status === 'تم التسليم' && o.items.some(i => i.id === pid)), mine = u ? rs.find(r => r.uid === u.id) : null;
+    return send(res, 200, { reviews: rs.map(r => ({ id: r.id, name: maskName(r.username), rating: r.rating, text: r.text, date: r.date, mine: !!u && r.uid === u.id })), canReview: can, mine: mine ? { rating: mine.rating, text: mine.text } : null, ...ratingOf(pid) });
+  }
+  if (m === 'POST' && p === '/api/reviews') {
+    need(u); const b = await body(req), pid = parseInt(b.pid, 10), rating = parseInt(b.rating, 10), text = String(b.text || '').trim().slice(0, 500);
+    if (!db.products.some(x => x.id === pid)) throw new Err(404, 'المنتج مش موجود'); if (!(rating >= 1 && rating <= 5)) throw new Err(400, 'اختار تقييم من 1 لـ 5 نجوم');
+    if (u.role !== 'customer' || !db.orders.some(o => o.userId === u.id && o.status === 'تم التسليم' && o.items.some(i => i.id === pid))) throw new Err(403, 'التقييم متاح للعملاء اللي استلموا المنتج بس');
+    db.reviews = db.reviews || []; const ex = db.reviews.find(r => r.pid === pid && r.uid === u.id);
+    if (ex) { ex.rating = rating; ex.text = text; ex.date = new Date().toISOString(); } else { if (db.reviews.length >= 3000) throw new Err(400, 'تعذر الإضافة حاليًا'); db.reviews.push({ id: (db.nextRev = (db.nextRev || 0) + 1), pid, uid: u.id, username: u.username, rating, text, date: new Date().toISOString() }); }
+    save(db); return send(res, 200, { ok: true, ...ratingOf(pid) });
+  }
+  mt = /^\/api\/reviews\/(\d+)$/.exec(p);
+  if (mt && m === 'DELETE') { need(u); const r = (db.reviews || []).find(x => x.id == mt[1]); if (!r) throw new Err(404, 'التقييم مش موجود'); if (u.role !== 'admin' && r.uid !== u.id) throw new Err(403, 'غير مسموح'); db.reviews = db.reviews.filter(x => x !== r); save(db); return send(res, 200, { ok: true }); }
   throw new Err(404, 'غير موجود');
 }
 

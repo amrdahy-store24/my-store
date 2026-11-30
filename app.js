@@ -112,7 +112,7 @@ async function liveTick() {
   try { const r = await (await fetch('/api/rev', { cache: 'no-store' })).json();
     if (liveRev === null) { liveRev = r.rev; sigs = await liveSigs(); } else if (r.rev !== liveRev || livePend) { liveRev = r.rev; await liveApply(); } } catch {} finally { liveBusy = false; }
 }
-setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
+setInterval(nwCheck, 6000); setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
 
 // ---- auto-rotate through all product images (cards + product page) ----
 function cardSlides(p) { const im = p.images || []; if (im.length < 2) return ''; return im.map((u, i) => `<i class="cs${i ? '' : ' on'}" data-u="${esc(u)}"${i ? '' : ` style="background-image:url('${esc(u)}')"`}></i>`).join('') + (im.length <= 8 ? `<span class="cd">${im.map((u, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</span>` : `<span class="cd cn" dir="ltr">1/${im.length}</span>`); }
@@ -153,7 +153,7 @@ async function go0(v, arg, quiet, pop) {
   if (v === 'forgot') return forgotView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
-  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel);
+  if (v === 'admin') return loadData().catch(() => {}).then(() => adminView(f, arg)).then(chAdminPanel).then(visAdminPanel).then(favAdminPanel).then(pkPanel).then(extraPanels);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
 const CATN = {}; CATS.forEach(c => { CATN[c.id] = { id: c.id, name: c.name, parent: '' }; c.children.forEach(s => { CATN[s.id] = { id: s.id, name: s.name, parent: c.id }; }); });
@@ -254,8 +254,55 @@ async function favAdminPanel() {
   const app = $('#app'); if (!app || view !== 'admin') return; let r; try { r = await api('/api/favs/stats'); } catch { return; }
   const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>${ic('heart', 18)} المنتجات المفضّلة عند العملاء (${r.total})</h2>` + (r.stats.length ? r.stats.map(x => `<div class="pr" style="grid-template-columns:1fr auto"><div><b>${esc(x.name)}</b><div class="sm">${x.users.map(u => esc(u.username)).join('، ')}</div></div><span class="st s2">${x.count} ❤</span></div>`).join('') : '<div class="empty">لسه مفيش حد ضاف منتج للمفضلة.</div>'); app.appendChild(d);
 }
+const stars = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
+const rateTag = p => p.rating && p.rating.n ? `<div class="rtg"><span>${stars(p.rating.avg)}</span> ${p.rating.avg} <small>(${p.rating.n})</small></div>` : '';
+const waNum = () => String(cfg.ownerWhatsapp || '').replace(/\D/g, '');
+const waBtn = p => waNum() ? `<a class="btn wide ghost wab" target="_blank" rel="noopener" href="https://wa.me/${waNum()}?text=${encodeURIComponent('أهلاً، عايز أسأل عن: ' + p.name + '\n' + location.origin)}">${ic('spark', 16)} اسأل عن المنتج على واتساب</a>` : '';
+async function rvLoad(pid) {
+  const box = $('#rvs'); if (!box) return; let r; try { r = await api('/api/reviews?pid=' + pid); } catch { return; }
+  const adm = me && me.role === 'admin';
+  box.innerHTML = `<h4>تقييمات العملاء ${r.n ? `<span class="rtg"><span>${stars(r.avg)}</span> ${r.avg} <small>(${r.n})</small></span>` : ''}</h4>` +
+    (r.reviews.length ? r.reviews.map(v => `<div class="rv"><div class="rvh"><b>${esc(v.name)}</b><span class="rtg"><span>${stars(v.rating)}</span></span><small>${new Date(v.date).toLocaleDateString('ar-EG')}</small>${adm || v.mine ? `<button class="rm" onclick="rvDel(${v.id},${pid})">حذف</button>` : ''}</div>${v.text ? `<p>${esc(v.text)}</p>` : ''}</div>`).join('') : '<p class="small">لسه مفيش تقييمات للمنتج ده.</p>') +
+    (r.canReview ? `<div class="rvf"><b>${r.mine ? 'عدّل تقييمك' : 'قيّم المنتج'}</b><div class="rvs5" id="rvst">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" onclick="rvPick(${n})" class="${r.mine && r.mine.rating >= n ? 'on' : ''}">★</button>`).join('')}</div><input type="hidden" id="rvn" value="${r.mine ? r.mine.rating : 0}"><textarea id="rvt" rows="3" maxlength="500" placeholder="اكتب رأيك (اختياري)">${esc(r.mine ? r.mine.text : '')}</textarea><div id="rvm"></div><button class="btn" onclick="rvSend(${pid})">إرسال التقييم</button></div>` : (me && me.role === 'customer' ? '<p class="small">التقييم بيتفتح بعد ما تستلم المنتج.</p>' : ''));
+}
+function rvPick(n) { $('#rvn').value = n; document.querySelectorAll('#rvst button').forEach(b => b.classList.toggle('on', +b.dataset.n <= n)); }
+async function rvSend(pid) { try { await api('/api/reviews', 'POST', { pid, rating: $('#rvn').value, text: $('#rvt').value }); await loadData().catch(() => {}); rvLoad(pid); } catch (e) { $('#rvm').innerHTML = msg(e.message); } }
+async function rvDel(id, pid) { if (!confirm('تحذف التقييم؟')) return; try { await api('/api/reviews/' + id, 'DELETE'); await loadData().catch(() => {}); rvLoad(pid); } catch (e) { alert(e.message); } }
+const TSTEPS = [['جديد', 'استلمنا طلبك'], ['تم الشحن', 'اتشحن'], ['تم التسليم', 'اتسلّم']];
+function trk(o) {
+  if (o.status === 'ملغي') return '<div class="trk x">الطلب اتلغى</div>';
+  const idx = TSTEPS.findIndex(x => x[0] === o.status), at = s => { const h = (o.hist || []).find(x => x.s === s), t = h ? h.at : (s === 'جديد' ? o.date : ''); return t ? new Date(t).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' }) : ''; };
+  return `<div class="trk">${TSTEPS.map((x, i) => `<div class="ts ${i < idx ? 'done' : i === idx ? 'cur' : ''}"><i>${i <= idx ? '✓' : i + 1}</i><b>${x[1]}</b><small>${i <= idx ? at(x[0]) : ''}</small></div>`).join('')}</div>`;
+}
+const ordWa = o => waNum() ? `<a class="small" style="display:inline-block;margin-top:6px;font-weight:700" target="_blank" rel="noopener" href="https://wa.me/${waNum()}?text=${encodeURIComponent('أهلاً، بخصوص طلبي رقم #' + o.id)}">كلّم المتجر عن الطلب ده على واتساب</a>` : '';
+let nwMax = null;
+async function nwCheck() {
+  if (!me || me.role !== 'admin') return; let r; try { r = await api('/api/orders-summary'); } catch { return; }
+  document.title = (r.n ? '(' + r.n + ') ' : '') + document.title.replace(/^\(\d+\)\s*/, '');
+  if (nwMax === null) { nwMax = r.max; return; } if (r.max <= nwMax) return; nwMax = r.max; nwAlert(r.last);
+}
+function nwAlert(l) {
+  try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); setTimeout(() => { o.frequency.value = 1175; }, 180); setTimeout(() => { o.stop(); c.close(); }, 420); } catch {}
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+  const t = l ? `طلب جديد #${l.id} من ${l.name} • ${money(l.total)} ${l.sym || 'ج.م'}` : 'طلب جديد';
+  try { if (window.Notification && Notification.permission === 'granted') new Notification('تِكمو', { body: t }); } catch {}
+  document.querySelector('.nwt') && document.querySelector('.nwt').remove(); const d = document.createElement('div'); d.className = 'nwt'; d.setAttribute('role', 'alert'); d.innerHTML = '🛒 ' + esc(t); d.onclick = () => { d.remove(); go('admin'); }; document.body.appendChild(d); setTimeout(() => d.remove(), 15000);
+}
+async function extraPanels() {
+  const app = $('#app'); if (!app || view !== 'admin') return; let nt = { telegram: false }, tk = { items: [], keepDefault: true };
+  try { nt = await api('/api/notify'); tk = await api('/api/ticker'); } catch {}
+  const d = document.createElement('div'); d.className = 'panel'; d.innerHTML = `<h2>إشعارات الطلبات الجديدة</h2><div id="ntm"></div><p class="small">لما أي عميل يعمل طلب، يوصلك إشعار على تليجرام فورًا حتى لو الأدمن مقفول. وجوه الأدمن لما تكون فاتحه بيرن ويظهر تنبيه.</p>` +
+    (nt.telegram ? `<div class="msg ok">تليجرام متوصل ✓</div><div class="row"><button class="btn" onclick="ntTest()">ابعت إشعار تجريبي</button><button class="btn ghost" onclick="ntOff()">فصل تليجرام</button></div>` : `<ol class="small" style="line-height:1.9"><li>افتح تليجرام وادخل على @BotFather واكتب /newbot واختار اسم للبوت.</li><li>انسخ التوكن اللي هيبعتهولك وحطه تحت.</li><li>افتح البوت اللي عملته واكتب له /start.</li><li>دوس «حفظ».</li></ol><label>توكن البوت</label><input id="ntt" type="password" autocomplete="off" dir="ltr" placeholder="123456:ABC..."><div class="row"><button class="btn" onclick="ntSave()">حفظ</button></div>`) +
+    `<div class="row"><button class="btn ghost" onclick="ntPerm()">فعّل تنبيهات المتصفح</button></div>`; app.appendChild(d);
+  const e = document.createElement('div'); e.className = 'panel'; e.innerHTML = `<h2>شريط الأخبار (فوق)</h2><div id="tkm"></div><p class="small">اكتب كل جملة في سطر. بتظهر في الشريط اللي فوق الموقع.</p><textarea id="tkx" rows="5" placeholder="مثال: شحن مجاني لكل الطلبات النهاردة">${esc(tk.items.join('\n'))}</textarea><label class="chk"><input type="checkbox" id="tkd" ${tk.keepDefault ? 'checked' : ''}> كمّل بالأذكار اللي موجودة بعد جملي</label><div class="row"><button class="btn" onclick="tkSave()">حفظ</button></div>`; app.appendChild(e);
+}
+async function ntSave() { try { await api('/api/notify', 'PUT', { token: $('#ntt').value }); go('admin'); } catch (e) { $('#ntm').innerHTML = msg(e.message); } }
+async function ntTest() { try { const r = await api('/api/notify/test', 'POST'); $('#ntm').innerHTML = r.sent ? msg('اتبعت ✓', 'ok') : msg('معرفتش أبعت، جرّب تفصل وتوصل تاني'); } catch (e) { $('#ntm').innerHTML = msg(e.message); } }
+async function ntOff() { if (!confirm('تفصل إشعارات تليجرام؟')) return; try { await api('/api/notify', 'DELETE'); go('admin'); } catch (e) { alert(e.message); } }
+async function ntPerm() { try { const p = await Notification.requestPermission(); $('#ntm').innerHTML = p === 'granted' ? msg('اتفعّلت ✓', 'ok') : msg('المتصفح رفض التنبيهات'); } catch { $('#ntm').innerHTML = msg('المتصفح ده مش بيدعم التنبيهات'); } }
+async function tkSave() { try { const r = await api('/api/ticker', 'PUT', { items: $('#tkx').value.split('\n'), keepDefault: $('#tkd').checked }); tkBuild(r.items, r.keepDefault); $('#tkm').innerHTML = msg('اتحفظ ✓', 'ok'); } catch (e) { $('#tkm').innerHTML = msg(e.message); } }
 function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" style="${imgStyle(p)}"${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
-  <div class="b"><div class="nm">${esc(p.name)}</div><div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>${dealTag(p)}
+  <div class="b"><div class="nm">${esc(p.name)}</div>${rateTag(p)}<div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>${dealTag(p)}
   <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
   slI = 0; setTimeout(slStart, 0); $('#app').innerHTML = f + sliderHtml() + `<div class="perks">${['truck', 'cash', 'shield'].map(k => `<button class="perk" onclick="perkOpen('${k}',this)" aria-haspopup="dialog"><i>${ic(PK[k].i, 26)}</i><b>${chL(PK[k].a, PK[k].e)}</b></button>`).join('')}</div>
@@ -284,7 +331,8 @@ function prodView(f, id) {
   ${specs.length ? `<h4>المواصفات</h4><table class="spec">${specs.map(r => `<tr><th>${esc(r[0].trim())}</th><td>${esc(r.slice(1).join(':').trim())}</td></tr>`).join('')}</table>` : ''}
   <div class="cod" style="margin:14px 0">${ic('cash', 18)} الدفع عند الاستلام</div>
   <button class="btn wide" ${p.stock < 1 || cPrice(p) == null ? 'disabled' : ''} onclick="addCart(${p.id}, true)">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button>
-  <button class="btn wide ghost" style="margin-top:8px" onclick="go('cart')">عرض السلة</button></div></div>`;
+  <button class="btn wide ghost" style="margin-top:8px" onclick="go('cart')">عرض السلة</button>${waBtn(p)}<div id="rvs" class="rvsb"></div></div></div>`;
+  setTimeout(() => rvLoad(p.id), 0);
 }
 const ov = (e, c) => { const o = e.offer || {}; const v = c === 'EG' ? o.price : (o.prices || {})[c]; return v != null && v !== '' ? v : ''; };
 const dv = (e, c) => { const o = e.deal || {}; const v = c === 'EG' ? o.price : (o.prices || {})[c]; return v != null && v !== '' ? v : ''; };
@@ -445,9 +493,9 @@ const stc = s => ({ 'جديد': '', 'تم الشحن': 's2', 'تم التسلي�
 async function ordersView(f) {
   if (!me) return goR('login');
   const { orders } = await api('/api/orders');
-  $('#app').innerHTML = f + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>
+  $('#app').innerHTML = f + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
-  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
+  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
 }
 
 const nrm = t => String(t || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
@@ -721,11 +769,13 @@ async function annDel(id) { if (!confirm('تحذف الإعلان؟')) return; t
 async function annFile(inp) { const f = inp.files[0]; if (!f) return; try { annImg = await readFile(f, 900); $('#anm').innerHTML = msg('الصورة جاهزة، دوس إضافة', 'ok'); } catch { alert('صورة غير صالحة'); } }
 
 /* top news-ticker strip: welcome + adhkar and salawat */
-(function () {
-  const items = ['أهلاً بكم في متجر تِكمو', 'سبحان الله وبحمده، سبحان الله العظيم', 'اللهم صلِّ وسلِّم على نبينا محمد ﷺ', 'أستغفر الله العظيم وأتوب إليه', 'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير', 'لا حول ولا قوة إلا بالله', 'اللهم صلِّ على محمد وعلى آل محمد', 'سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر', 'حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم', 'اللهم إنك عفوٌّ تحب العفو فاعف عنا', 'لا إله إلا أنت سبحانك إني كنت من الظالمين', 'ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار'];
+window.tkBuild = function (extra, keep) {
+  const base = ['أهلاً بكم في متجر تِكمو', 'سبحان الله وبحمده، سبحان الله العظيم', 'اللهم صلِّ وسلِّم على نبينا محمد ﷺ', 'أستغفر الله العظيم وأتوب إليه', 'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير', 'لا حول ولا قوة إلا بالله', 'اللهم صلِّ على محمد وعلى آل محمد', 'سبحان الله، والحمد لله، ولا إله إلا الله، والله أكبر', 'حسبي الله لا إله إلا هو عليه توكلت وهو رب العرش العظيم', 'اللهم إنك عفوٌّ تحب العفو فاعف عنا', 'لا إله إلا أنت سبحانك إني كنت من الظالمين', 'ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار'];
+  const items = (extra || []).filter(Boolean).concat(keep === false && extra && extra.length ? [] : base);
   const t = document.getElementById('tkt'); if (!t) return;
   const seg = items.map((x, i) => `<span class="tki${i ? '' : ' w'}">${x}</span>`).join('<span class="tks">✦</span>') + '<span class="tks">✦</span>';
   t.innerHTML = `<div class="tkg">${seg}</div><div class="tkg" aria-hidden="true">${seg}</div>`;
   const fit = () => { const g = t.firstChild.getBoundingClientRect().width; t.style.setProperty('--g', g + 'px'); t.style.animationDuration = Math.round(g / 45) + 's'; };
   fit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-})();
+};
+tkBuild(); fetch('/api/ticker').then(r => r.json()).then(t => tkBuild(t.items, t.keepDefault)).catch(() => {});
