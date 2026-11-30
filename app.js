@@ -361,9 +361,19 @@ const dealTag = p => { const d = cDealP(p); return d ? `<div class="dlt">${d.qty
 const dealBox = p => { const d = cDealP(p); if (!d) return ''; return `<div class="dlb"><b>عرض ${d.qty} قطع</b><span>لو طلبت ${d.qty} قطع بالظبط، القطعة بـ ${money(d.price)} ${sym()} (يعني ${money(d.price * d.qty)} ${sym()} على الـ${d.qty}). أي عدد تاني بالسعر العادي. بيتفعل لوحده في السلة.</span></div>`; };
 
 const cOpts = sel => Object.keys(CNT).map(c => `<option value="${c}"${c === sel ? ' selected' : ''}>${esc(cnm(c))}</option>`).join('');
-function regCountry(c) { if (!CNT[c]) return; COUNTRY = c; try { localStorage.setItem('country', c); } catch {} const ph = $('#ph'); if (ph) ph.placeholder = c === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'; CH.hist = []; loadData().catch(() => {}); }
-function setCountry(c) { if (!CNT[c]) return; COUNTRY = c; try { localStorage.setItem('country', c); } catch {} CH.hist = []; closeMenu(); loadData().catch(() => {}).then(() => go(view === 'prod' && !products.some(p => p.id === curArg && vis(p)) ? 'shop' : view, curArg, true)); }
+function regCountry(c) { if (!CNT[c]) return; COUNTRY = c; paintFlags(); try { localStorage.setItem('country', c); } catch {} const ph = $('#ph'); if (ph) ph.placeholder = c === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'; CH.hist = []; loadData().catch(() => {}); }
+function setCountry(c) { if (!CNT[c]) return; COUNTRY = c; paintFlags(); try { localStorage.setItem('country', c); } catch {} CH.hist = []; closeMenu(); loadData().catch(() => {}).then(() => go(view === 'prod' && !products.some(p => p.id === curArg && vis(p)) ? 'shop' : view, curArg, true)); }
 let SHIPC = null;
+const FLAGS = {
+  EG: '<rect width="45" height="10" fill="#ce1126"/><rect y="10" width="45" height="10" fill="#fff"/><rect y="20" width="45" height="10" fill="#000"/><path d="M22.5 11.5c-2 0-3.2 1.2-3.2 2.8 0 1 .5 1.800 1.200 2.300l-.6 3.400h5.200l-.6-3.400c.7-.5 1.200-1.300 1.200-2.300 0-1.600-1.200-2.800-3.200-2.800z" fill="#c09300"/>',
+  SA: '<rect width="45" height="30" fill="#006c35"/><path d="M11 11h23M13 14.500h19M15 18h15" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".92"/><path d="M12 23h21" stroke="#fff" stroke-width="1.600" stroke-linecap="round"/><path d="M29 21.500l4 1.500-4 1.500z" fill="#fff"/>',
+  AE: '<rect width="45" height="10" fill="#00732f"/><rect y="10" width="45" height="10" fill="#fff"/><rect y="20" width="45" height="10" fill="#000"/><rect width="12" height="30" fill="#ff0000"/>',
+  IQ: '<rect width="45" height="10" fill="#ce1126"/><rect y="10" width="45" height="10" fill="#fff"/><rect y="20" width="45" height="10" fill="#000"/><path d="M13 15.500c3-2 5 2 8 0s5 2 8 0" stroke="#007a3d" stroke-width="1.800" fill="none" stroke-linecap="round"/>',
+  OM: '<rect width="45" height="10" fill="#fff"/><rect y="10" width="45" height="10" fill="#db161b"/><rect y="20" width="45" height="10" fill="#008000"/><rect width="14" height="30" fill="#db161b"/><circle cx="7" cy="7" r="3.200" fill="#fff"/>'
+};
+const flagSvg = c => `<svg class="fl" viewBox="0 0 45 30" role="img" aria-label="${esc(CNT[c].ar)}"><clipPath id="fc${c}"><rect width="45" height="30" rx="4"/></clipPath><g clip-path="url(#fc${c})">${FLAGS[c]}</g><rect width="45" height="30" rx="4" fill="none" stroke="rgba(255,255,255,.55)"/></svg>`;
+const HEART = '<svg class="fh" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff3b4f" d="M12 21s-7.500-4.600-9.600-9.200C.900 8.300 2.800 4.500 6.500 4.500c2 0 3.800 1.100 5.500 3.200 1.700-2.100 3.500-3.200 5.500-3.200 3.700 0 5.600 3.800 4.100 7.300C19.500 16.400 12 21 12 21z"/></svg>';
+function paintFlags() { const el = document.getElementById('flg'); if (!el) return; el.innerHTML = COUNTRY === 'EG' ? flagSvg('EG') : flagSvg('EG') + HEART + flagSvg(COUNTRY); el.title = cnm(COUNTRY); }
 const regList = () => COUNTRY === 'EG' ? shipAreas().map(o => ({ n: o.n, fee: o.fee })) : ((SHIPC && SHIPC[COUNTRY] && SHIPC[COUNTRY].regions) || []);
 const areaSel = () => `<label>${COUNTRY === 'EG' ? 'المحافظة / المنطقة' : 'المنطقة'}</label><select id="area" onchange="shipPick(this.value)"><option value="">اختار...</option>${regList().map(o => `<option value="${esc(o.n)}"${o.n === shipSel() ? ' selected' : ''}>${esc(o.n)} - ${cm(o.fee)}</option>`).join('')}</select>`;
 let SHIP = null; const shipLoad = () => api('/api/shipping').then(r => { SHIP = r.tiers; SHIPC = r.countries; if (view === 'cart') go('cart'); }).catch(() => {});
@@ -795,3 +805,5 @@ window.tkBuild = function (extra, keep) {
   fit(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 };
 tkBuild(); fetch('/api/ticker').then(r => r.json()).then(t => tkBuild(t.items, t.keepDefault)).catch(() => {});
+
+paintFlags();
