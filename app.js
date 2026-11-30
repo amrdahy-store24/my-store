@@ -364,7 +364,7 @@ const cOpts = sel => Object.keys(CNT).map(c => `<option value="${c}"${c === sel 
 function regCountry(c) { if (!CNT[c]) return; COUNTRY = c; paintFlags(); try { localStorage.setItem('country', c); } catch {} const ph = $('#ph'); if (ph) ph.placeholder = c === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'; CH.hist = []; loadData().catch(() => {}); }
 function setCountry(c) { if (!CNT[c]) return; COUNTRY = c; paintFlags(); try { localStorage.setItem('country', c); } catch {} CH.hist = []; closeMenu(); loadData().catch(() => {}).then(() => go(view === 'prod' && !products.some(p => p.id === curArg && vis(p)) ? 'shop' : view, curArg, true)); }
 let SHIPC = null;
-const flagSvg = c => `<img class="fl" src="flag-${c.toLowerCase()}.svg?v=1" alt="${esc(CNT[c].ar)}" width="30" height="20">`;
+const flagSvg = c => `<img class="fl" src="flag-${c.toLowerCase()}.svg?v=1" alt="${esc(CNT[c].ar)}" width="42" height="28">`;
 const HEART = '<svg class="fh" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff3b4f" d="M12 21s-7.500-4.600-9.600-9.200C.900 8.300 2.800 4.500 6.500 4.500c2 0 3.800 1.100 5.500 3.200 1.700-2.100 3.500-3.200 5.500-3.200 3.700 0 5.600 3.800 4.100 7.300C19.500 16.400 12 21 12 21z"/></svg>';
 function paintFlags() { const el = document.getElementById('flg'); if (!el) return; el.innerHTML = COUNTRY === 'EG' ? flagSvg('EG') : flagSvg('EG') + HEART + flagSvg(COUNTRY); el.title = cnm(COUNTRY); }
 const regList = () => COUNTRY === 'EG' ? shipAreas().map(o => ({ n: o.n, fee: o.fee })) : ((SHIPC && SHIPC[COUNTRY] && SHIPC[COUNTRY].regions) || []);
