@@ -748,7 +748,7 @@ function start() { http.createServer(async (req, res) => {
       res.writeHead(p0 && cx ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(req.method === 'HEAD' ? undefined : html);
     }
     const f = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
-    const fp = ['index.html','style.css','app.js','i18n.js','categories.js','sw.js','manifest.webmanifest','favicon.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','og.png','flag-eg.svg','flag-sa.svg','flag-ae.svg','flag-iq.svg','flag-om.svg'].includes(f) ? path.join(__dirname, f) : '/nonexistent';
+    const fp = ['index.html','style.css','app.js','i18n.js','categories.js','sw.js','manifest.webmanifest','favicon.svg','logo3d.svg','apple-touch-icon.png','icon-192.png','icon-512.png','icon-maskable-512.png','og.png','flag-eg.svg','flag-sa.svg','flag-ae.svg','flag-iq.svg','flag-om.svg'].includes(f) ? path.join(__dirname, f) : '/nonexistent';
     if (!fs.existsSync(fp)) { res.writeHead(404); return res.end('404'); }
     const ext = path.extname(fp), versioned = url.searchParams.has('v') && ext !== '.html';
     const noCache = ext === '.html' || f === 'sw.js' || f === 'manifest.webmanifest';
