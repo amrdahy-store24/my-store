@@ -499,7 +499,7 @@ async function pkPanel() {
   app.appendChild(d);
 }
 async function auth(v) {
-  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} if (r.step === 'passkey') { window.pkPending = r.pt; window.pkTicket = r.ticket || ''; const en = $('#enw'); if (en && r.admin && r.ticket) en.style.display = ''; const rt = $('#pkretry'); if (!rt) { const d = document.createElement('div'); d.className = 'alt'; d.id = 'pkretry'; d.style.display = 'none'; d.innerHTML = '<a onclick="pk2fa(window.pkPending)" style="font-weight:800">جرّب خطوة البصمة تاني</a>'; $('#m').after(d); } if (v === 'register') promoPk = true; return pk2fa(r.pt); } if (v === 'register') promoPk = true; await afterLogin(r.user); }
+  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} if (r.step === 'passkey') { window.pkPending = r.pt; window.pkTicket = r.ticket || ''; const en = $('#enw'); if (en && r.admin && r.ticket) en.style.display = ''; const rt = $('#pkretry'); if (!rt) { const d = document.createElement('div'); d.className = 'alt'; d.id = 'pkretry'; d.style.display = 'none'; d.innerHTML = '<a onclick="pk2fa(window.pkPending)" style="font-weight:800">جرّب خطوة البصمة تاني</a>'; $('#m').after(d); } if (v === 'register') promoPk = true; return pk2fa(r.pt); } if (v === 'register') { promoPk = true; custPushAsk(); } await afterLogin(r.user); }
   catch (e) { $('#m').innerHTML = msg(e.message); const w = $('#capw'); if (e.capReq && w) w.style.display = ''; const en = $('#enw'); if (e.pkOnly && en) { window.pkTicket = e.pkTicket || ''; en.style.display = ''; } if (v === 'register' || (w && w.style.display !== 'none')) loadCap(); }
 }
 function forgotView(f) {
@@ -913,4 +913,13 @@ function mkThumb(u) { return new Promise((ok, no) => { const im = new Image(); i
 async function ensureThumbs() {
   if (thumbBusy || !me || me.role !== 'admin') return; thumbBusy = true;
   try { for (const p of products.slice()) { if (!p.image || p.thumb || !p.image.startsWith('/img/')) continue; try { await api('/api/products/' + p.id + '/thumb', 'PUT', { thumb: await mkThumb(p.image) }); } catch (e) {} } } finally { thumbBusy = false; }
+}
+async function custPushAsk() {
+  try {
+    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) || Notification.permission === 'denied') return;
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission(); if (perm !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready, { key } = await (await fetch('/api/push/key-public')).json(); let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+    await api('/api/push/csub', 'POST', { endpoint: sub.endpoint });
+  } catch {}
 }

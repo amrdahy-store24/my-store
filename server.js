@@ -125,13 +125,13 @@ function vapidJwt(aud) {
   const v = vapid(), h = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })).toString('base64url'), c = Buffer.from(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.PUSH_SUBJECT || 'mailto:whatsapp2024000@gmail.com' })).toString('base64url');
   return h + '.' + c + '.' + crypto.sign('sha256', Buffer.from(h + '.' + c), { key: v.priv, dsaEncoding: 'ieee-p1363' }).toString('base64url');
 }
-async function pushAll() {
-  const st = pushState(), subs = st.subs || []; if (!subs.length) return 0; let ok = 0, dead = [];
+async function pushAll(key = 'subs') {
+  const st = pushState(), subs = st[key] || []; if (!subs.length) return 0; let ok = 0, dead = [];
   await Promise.all(subs.map(async sb => { try {
     const r = await fetch(sb.endpoint, { method: 'POST', headers: { Authorization: 'vapid t=' + vapidJwt(new URL(sb.endpoint).origin) + ', k=' + vapid().pub, TTL: '86400', Urgency: 'high' }, signal: AbortSignal.timeout(10000) });
     if (r.ok) ok++; else if (r.status === 404 || r.status === 410) dead.push(sb.endpoint);
   } catch {} }));
-  if (dead.length) { st.subs = subs.filter(x => !dead.includes(x.endpoint)); save(db); } return ok;
+  if (dead.length) { st[key] = subs.filter(x => !dead.includes(x.endpoint)); saveQuiet(); } return ok;
 }
 const maskName = n => { n = String(n || ''); return n.slice(0, 2) + '***'; };
 const ratingOf = pid => { const rs = (db.reviews || []).filter(r => r.pid === pid); return { n: rs.length, avg: rs.length ? Math.round(rs.reduce((a, r) => a + r.rating, 0) / rs.length * 10) / 10 : 0 }; };
@@ -555,7 +555,7 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
   }
   if (m === 'POST' && p === '/api/products') {
-    need(u, 'admin'); const prod = resolveImgs({ id: db.nextId++, ...cleanProduct(await body(req)) }, null); db.products.push(prod); save(db); return send(res, 201, { product: pubProd(prod) });
+    need(u, 'admin'); const prod = resolveImgs({ id: db.nextId++, ...cleanProduct(await body(req)) }, null); db.products.push(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushAll('csubs').catch(() => {}); return send(res, 201, { product: pubProd(prod) });
   }
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
@@ -628,6 +628,7 @@ async function api(req, res, url) {
     need(u, 'admin'); const os = db.orders, last = os.length ? os[os.length - 1] : null;
     return send(res, 200, { max: last ? last.id : 0, n: os.filter(o => o.status === 'جديد').length, last: last ? { id: last.id, name: last.name, total: last.total, sym: last.sym } : null });
   }
+  if (m === 'GET' && p === '/api/push/key-public') return send(res, 200, { key: vapid().pub });
   if (m === 'GET' && p === '/api/push/key') { need(u, 'admin'); return send(res, 200, { key: vapid().pub }); }
   if (m === 'GET' && p === '/api/push') { need(u, 'admin'); const e = new URL(req.url, 'http://x').searchParams.get('e') || '', subs = pushState().subs || []; return send(res, 200, { count: subs.length, mine: !!e && subs.some(x => x.endpoint === e) }); }
   if (m === 'POST' && p === '/api/push/subscribe') {
@@ -638,7 +639,19 @@ async function api(req, res, url) {
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') { need(u, 'admin'); const ep = String((await body(req)).endpoint || ''), st = pushState(); st.subs = (st.subs || []).filter(x => x.endpoint !== ep); save(db); return send(res, 200, { count: st.subs.length }); }
   if (m === 'POST' && p === '/api/push/test') { need(u, 'admin'); return send(res, 200, { sent: await pushAll() }); }
-  if (m === 'GET' && p === '/api/push/latest') { res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { title: 'تِكمو', body: 'وصلك طلب جديد، افتح الأدمن وشوفه' }); }
+  if (m === 'POST' && p === '/api/push/csub') {
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), k = 'ps:' + ip, a = (hitRate.get(k) || []).filter(t => now - t < 3600000); if (a.length >= 20) throw new Err(429, 'محاولات كتير'); a.push(now); hitRate.set(k, a);
+    const ep = String((await body(req)).endpoint || '');
+    if (!/^https:\/\/[^\s]{10,1000}$/.test(ep)) throw new Err(400, 'اشتراك غير صالح');
+    const st = pushState(); st.csubs = (st.csubs || []).filter(x => x.endpoint !== ep); st.csubs.push({ endpoint: ep, at: new Date().toISOString() }); if (st.csubs.length > 5000) st.csubs = st.csubs.slice(-5000);
+    saveQuiet(); return send(res, 200, { ok: true });
+  }
+  if (m === 'POST' && p === '/api/push/cunsub') { const ep = String((await body(req)).endpoint || ''), st = pushState(); st.csubs = (st.csubs || []).filter(x => x.endpoint !== ep); saveQuiet(); return send(res, 200, { ok: true }); }
+  if (m === 'GET' && p === '/api/push/latest') {
+    res.setHeader('Cache-Control', 'no-store'); const e = new URL(req.url, 'http://x').searchParams.get('e') || '', st = pushState();
+    if (e && (st.csubs || []).some(x => x.endpoint === e)) { const lp = st.lastProd; return send(res, 200, lp ? { title: 'منتج جديد في تِكمو', body: lp.name, url: '/p/' + lp.id } : { title: 'تِكمو', body: 'في منتجات جديدة، افتح المتجر وشوفها', url: '/' }); }
+    return send(res, 200, { title: 'تِكمو', body: 'وصلك طلب جديد، افتح الأدمن وشوفه', url: '/' });
+  }
   if (m === 'GET' && p === '/api/ticker') { const t = db.ticker || {}; return send(res, 200, { items: Array.isArray(t.items) ? t.items : [], keepDefault: t.keepDefault !== false }); }
   if (m === 'PUT' && p === '/api/ticker') {
     need(u, 'admin'); const b = await body(req), arr = Array.isArray(b.items) ? b.items : [];
