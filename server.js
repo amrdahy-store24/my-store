@@ -227,6 +227,14 @@ async function aiAnswer(question, hist, country) {
 function offerSlides(o) { return Array.isArray(o.slides) ? o.slides : String(o.text || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' })); }
 function pubOffer(o) { const sl = offerSlides(o).map((x, i) => ({ text: x.text || '', image: imgUrl({ id: 'offer' }, i, x.image || '') })); return { on: !!o.on, title: o.title || '', text: sl.map(x => x.text).join('\n'), image: '', slides: sl }; }
 function getOffer() { return db.offer || { on: true, title: 'عرض لفترة محدودة', text: 'سماعات Reno airpods: أول 3 قطع بـ 690 جنيه فقط بدل 750 جنيه للقطعة', image: '' }; }
+function cleanVariants(b) {
+  const arr = v => Array.isArray(v) ? v : String(v || '').split(/[,،\n]+/);
+  const colors = [], cs = new Set(); for (let x of arr(b.colors)) { let n = '', h = ''; if (x && typeof x === 'object') { n = String(x.n || ''); h = String(x.h || ''); } else { const m = /^(.*?)\s*:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\s*$/.exec(String(x)); if (m) { n = m[1]; h = m[2]; } else n = String(x); }
+    n = n.trim().replace(/\s+/g, ' ').slice(0, 30); if (!n || cs.has(n)) continue; cs.add(n); colors.push(/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(h) ? { n, h } : { n }); }
+  const sizes = [], ss = new Set(); for (let x of arr(b.sizes)) { x = String(x || '').trim().replace(/\s+/g, ' ').slice(0, 12); if (!x || ss.has(x)) continue; ss.add(x); sizes.push(x); }
+  if (colors.length > 30) throw new Err(400, 'أقصى عدد ألوان 30'); if (sizes.length > 30) throw new Err(400, 'أقصى عدد مقاسات 30');
+  return { colors, sizes };
+}
 function cleanProduct(b) {
   const name = String(b.name || '').trim(), egBlank = b.price === '' || b.price == null, price = egBlank ? null : Number(b.price), stock = parseInt(b.stock, 10);
   if (!name) throw new Err(400, 'اسم المنتج مطلوب');
@@ -252,7 +260,8 @@ function cleanProduct(b) {
     deal.price = chk(db0.price, 'EG'); for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const v = chk((db0.prices || {})[c], c); if (v != null) deal.prices[c] = v; } }
   if (deal.qty && (deal.qty < 2 || deal.qty > 1000)) throw new Err(400, 'عدد القطع في العرض لازم يكون من 2 لـ 1000');
   if (deal.on && (!deal.qty || (deal.price == null && !Object.keys(deal.prices).length))) throw new Err(400, 'اكتب عدد القطع وسعر القطعة في عرض الكمية أو اقفل المفتاح');
-  return { name: name.slice(0, 100), price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  const vr = cleanVariants(b);
+  return { name: name.slice(0, 100), colors: vr.colors, sizes: vr.sizes, price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
@@ -570,14 +579,19 @@ async function api(req, res, url) {
     need(u);
     const b = await body(req); const items = []; const country = cc(b.country) || 'EG';
     if (!Array.isArray(b.items) || !b.items.length) throw new Err(400, 'السلة فاضية');
+    const tq = {}; for (const it of b.items) { const q0 = parseInt(it.qty, 10); if (q0 > 0) tq[it.id] = (tq[it.id] || 0) + q0; }
     for (const it of b.items) {
       const pr = db.products.find(x => x.id === it.id), q = parseInt(it.qty, 10);
       if (!pr || !(q > 0)) throw new Err(400, 'منتج غير صالح في السلة');
-      if (pr.stock < q) throw new Err(400, `الكمية المتاحة من "${pr.name}" هي ${pr.stock} فقط`);
+      if (pr.stock < tq[pr.id]) throw new Err(400, `الكمية المتاحة من "${pr.name}" هي ${pr.stock} فقط`);
+      const pc = (pr.colors || []).length, ps = (pr.sizes || []).length, color = String(it.c || ''), size = String(it.s || '');
+      if (pc && !pr.colors.some(x => x.n === color)) throw new Err(400, `اختار اللون للمنتج "${pr.name}"`);
+      if (ps && !pr.sizes.includes(size)) throw new Err(400, `اختار المقاس للمنتج "${pr.name}"`);
+      const vt = [pc ? 'اللون: ' + color : '', ps ? 'المقاس: ' + size : ''].filter(Boolean).join('، '), nm0 = pr.name + (vt ? ' (' + vt + ')' : ''), vx = { ...(pc ? { color } : {}), ...(ps ? { size } : {}) };
       const up = pPrice(pr, country); if (up == null) throw new Err(400, `"${pr.name}" مش متاح في ${COUNTRIES[country].ar} حاليًا`);
       const dl = dealOf(pr, country);
-      if (dl && q === dl.qty) items.push({ id: pr.id, name: pr.name + ' (عرض ' + dl.qty + ' قطع)', price: dl.price, qty: q, deal: true });
-      else items.push({ id: pr.id, name: pr.name, price: up, qty: q });
+      if (dl && q === dl.qty) items.push({ id: pr.id, name: nm0 + ' (عرض ' + dl.qty + ' قطع)', price: dl.price, qty: q, deal: true, ...vx });
+      else items.push({ id: pr.id, name: nm0, price: up, qty: q, ...vx });
     }
     let sh; if (country === 'EG') { sh = shipFor(String(b.area || '')); if (!sh) throw new Err(400, 'اختار المحافظة / المنطقة'); } else { const rl = cShip(country); if (rl == null) throw new Err(400, 'الطلب لـ' + COUNTRIES[country].ar + ' لسه مش متاح (مناطق الشحن هتتحدد قريب). كلّم حد على واتساب.'); const r = rl.find(x => x.n === String(b.area || '')); if (!r) throw new Err(400, 'اختار المنطقة'); sh = { area: COUNTRIES[country].ar + ' - ' + r.n, fee: r.fee }; }
     const name = String(b.name || '').trim().replace(/\s+/g, ' ').slice(0, 80); if (name.split(' ').filter(w => w.length > 1).length < 2) throw new Err(400, 'اكتب اسمك بالكامل (الاسم الأول واسم العيلة)');
