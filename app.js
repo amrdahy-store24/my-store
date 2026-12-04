@@ -6,7 +6,7 @@ function admPrefetch() { PRE.t = Date.now(); for (const u of ['/api/orders', '/a
 async function api(url, method = 'GET', data) {
   if (method === 'GET' && PRE[url] && Date.now() - PRE.t < 15000) { const e = PRE[url]; if (--e.n <= 0) delete PRE[url]; return e.p; }
   const r = await fetch(url, { method, headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } if (method !== 'GET' && url !== '/api/hit') clearDrafts(); return j;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } const BGWRITE = /^\/api\/(hit|view|chat\/ask|products\/\d+\/thumb|rev|orders-summary)([?#]|$)/; if (method !== 'GET' && !BGWRITE.test(url)) clearDrafts(); return j;
 }
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(cart));
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0);
@@ -111,14 +111,19 @@ async function liveSigs() {
   return o;
 }
 function livePill(show) { let p = document.getElementById('livepill'); if (!show) { if (p) p.remove(); return; } if (p) return; p = document.createElement('button'); p.id = 'livepill'; p.textContent = 'في تحديث جديد، اضغط هنا'; p.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:#7c6cff;color:#fff;border:0;padding:10px 18px;border-radius:999px;font-weight:800;font-size:14px;white-space:nowrap;z-index:9998;box-shadow:0 6px 20px rgba(0,0,0,.25)'; p.onclick = async () => { p.disabled = true; p.textContent = 'جاري التحديث...'; try { saveState(); } catch {} try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch {} location.reload(); }; document.body.appendChild(p); }
-async function liveRender() { const y = scrollY; if (view === 'prod' && !products.some(p => p.id === curArg && vis(p))) await go('shop', undefined, true); else await go(view, curArg, true); scrollTo(0, y); }
+function admTyped() { const a = document.querySelector('.adm'); if (!a) return false; return [...a.querySelectorAll('input,textarea')].some(el => !/^(checkbox|radio|file|hidden|submit|button)$/.test(el.type) && String(el.value || '').trim() !== ''); }
+async function liveRender() { const y = scrollY; const ae = document.activeElement, fid = ae && ae.id, ss = ae && ae.selectionStart, se = ae && ae.selectionEnd;
+  if (view === 'prod' && !products.some(p => p.id === curArg && vis(p))) await go('shop', undefined, true); else await go(view, curArg, true);
+  if (fid) { const el = document.getElementById(fid); if (el && el.focus) { try { el.focus({ preventScroll: true }); if (ss != null && se != null && el.setSelectionRange) el.setSelectionRange(ss, se); } catch {} } }
+  scrollTo(0, y); }
 async function liveApply(force) {
   const n = await liveSigs(); const dch = n.d !== sigs.d, och = n.o !== sigs.o || n.u !== sigs.u; sigs = n;
   const aff = view === 'admin' ? (dch || och) : ['shop', 'prod', 'cart', 'favs'].includes(view) ? dch : view === 'orders' ? och || dch : false;
   if (!aff && !livePend) return; livePend = true;
   const busy = document.querySelector(OVL) || document.activeElement?.matches?.('input,textarea,select');
-  const dirty = view === 'admin' && (editing || Object.keys(drafts).some(k => k.startsWith('admin:')));
+  const dirty = view === 'admin' && (editing || admTyped() || Object.keys(drafts).some(k => k.startsWith('admin:')));
   if (busy) return;
+  if (view === 'admin') { livePill(true); livePend = false; return; }
   if (dirty) { livePill(true); livePend = false; return; }
   livePend = false; await liveRender();
 }
@@ -947,6 +952,11 @@ function admBack() { if (history.state && history.state.sec) history.back(); els
 const lazyIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { const el = en.target; lazyIO.unobserve(el); if (el.dataset.bg) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } } }), { rootMargin: '400px 0px' }) : null;
 function lazyBg() { document.querySelectorAll('[data-bg]').forEach(el => { if (!lazyIO) { el.style.backgroundImage = "url('" + el.dataset.bg + "')"; el.removeAttribute('data-bg'); } else lazyIO.observe(el); }); }
 new MutationObserver(() => lazyBg()).observe(document.getElementById('app'), { childList: true, subtree: true });
+// مفيش تدقيق إملائي في خانات الكتابة: بيمنع الخط الأحمر تحت الكلمات ومنع الكيبورد من إنه يقفل
+let nsT = null;
+function noSpellAll() { clearTimeout(nsT); nsT = setTimeout(() => { document.querySelectorAll('input,textarea').forEach(el => { if (el.getAttribute('spellcheck') !== 'false') { el.setAttribute('spellcheck', 'false'); el.setAttribute('autocorrect', 'off'); if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off'); } }); }, 60); }
+noSpellAll(); new MutationObserver(noSpellAll).observe(document.body, { childList: true, subtree: true });
+
 
 let thumbBusy = false;
 function mkThumb(u) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 420 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .72)); }; im.onerror = () => no(new Error('x')); im.src = u; }); }
