@@ -3,10 +3,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let me = null, offer = null, cat = '', products = [], cart = JSON.parse(localStorage.getItem('cart') || '[]'), flash = '';
 const PRE = {};
 function admPrefetch() { PRE.t = Date.now(); for (const u of ['/api/orders', '/api/users', '/api/chat', '/api/visits/stats', '/api/favs/stats', '/api/passkeys', '/api/ticker']) { const p = fetch(u).then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'x'); return j; })); p.catch(() => {}); PRE[u] = { p, n: u === '/api/chat' ? 2 : 1 }; } }
+let ownAt = 0, ownPending = 0;
 async function api(url, method = 'GET', data) {
   if (method === 'GET' && PRE[url] && Date.now() - PRE.t < 15000) { const e = PRE[url]; if (--e.n <= 0) delete PRE[url]; return e.p; }
   const r = await fetch(url, { method, headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } const BGWRITE = /^\/api\/(hit|view|chat\/ask|products\/\d+\/thumb|rev|orders-summary)([?#]|$)/; if (method !== 'GET' && !BGWRITE.test(url)) clearDrafts(); return j;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'حصل خطأ'); e.capReq = !!j.captchaRequired; e.pkOnly = !!j.passkeyOnly; e.pkTicket = j.ticket || ''; throw e; } const BGWRITE = /^\/api\/(hit|view|chat\/ask|products\/\d+\/thumb|rev|orders-summary)([?#]|$)/; if (method !== 'GET' && !BGWRITE.test(url)) { clearDrafts(); ownAt = Date.now(); ownPending++; } return j;
 }
 const saveCart = () => localStorage.setItem('cart', JSON.stringify(cart));
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0);
@@ -123,6 +124,8 @@ async function liveApply(force) {
   const busy = document.querySelector(OVL) || document.activeElement?.matches?.('input,textarea,select');
   const dirty = view === 'admin' && (editing || admTyped() || Object.keys(drafts).some(k => k.startsWith('admin:')));
   if (busy) return;
+  const own = ownPending > 0 && Date.now() - ownAt < 20000; if (own) ownPending = 0;
+  if (own) { livePill(false); livePend = false; if (view === 'admin' && dirty) return; await liveRender(); return; }
   if (view === 'admin') { livePill(true); livePend = false; return; }
   if (dirty) { livePill(true); livePend = false; return; }
   livePend = false; await liveRender();
