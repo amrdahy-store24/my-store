@@ -367,9 +367,10 @@ async function api(req, res, url) {
     if (db.users.some(x => x.role === 'admin' && x.username === username)) throw new Err(409, 'اليوزر ده مستخدم، اختار غيره');
     const country = cc(b.country); if (!country) throw new Err(400, 'اختار الدولة');
     const phone = normPhone(b.phone); if (!phone || (country === 'EG') !== !phone.startsWith('+')) throw new Err(400, country === 'EG' ? 'اكتب رقم موبايل مصري صحيح (مثال 01012345678)' : 'اكتب رقمك بالصيغة الدولية، مثال +966501234567');
-    if (db.users.some(x => x.phone === phone)) throw new Err(409, 'الرقم ده مسجل بحساب تاني');
     const salt = crypto.randomBytes(16).toString('hex');
-    const hh = await hashA(pw, salt); if (db.users.some(x => x.phone === phone)) throw new Err(409, 'الرقم ده مسجل بحساب تاني');
+    const hh = await hashA(pw, salt);
+    const sibs = db.users.filter(x => x.phone === phone).slice(0, 20);
+    if (sibs.length) { const sh = await Promise.all(sibs.map(y => hashA(pw, y.salt))); if (sibs.some((y, i) => crypto.timingSafeEqual(Buffer.from(sh[i], 'hex'), Buffer.from(y.hash, 'hex')))) throw new Err(409, 'الحساب ده متسجل قبل كده بنفس الرقم والباسورد. سجّل دخول بحسابك القديم من صفحة الدخول، أو اختار باسورد مختلف للحساب الجديد.'); }
     const nu = { id: db.nextId++, username, salt, hash: hh, role: 'customer', phone, country, status: 'active', createdAt: new Date().toISOString() };
     db.users.push(nu); save(db);
     return login(res, nu);
@@ -390,7 +391,7 @@ async function api(req, res, url) {
     const hs = await Promise.all(cands.slice(0, 20).map(y => hashA(pw, y.salt))); const ok = cands.slice(0, 20).filter((y, i) => crypto.timingSafeEqual(Buffer.from(hs[i], 'hex'), Buffer.from(y.hash, 'hex')));
     if (!ok.length) { addFail(ak); addFail(ik); const er = new Err(401, 'اليوزر أو الباسورد غلط'); if (failCount(ak) >= 3 || failCount(ik) >= 5) er.captchaRequired = true; throw er; }
     fails.delete(ak);
-    if (ok.length > 1) throw new Err(409, 'في أكتر من حساب بنفس الاسم والباسورد، سجّل دخول برقم الموبايل بدل الاسم');
+    if (ok.length > 1) throw new Err(409, ph ? 'في أكتر من حساب على نفس رقم الموبايل ده وبنفس الباسورد. اكتب اسم المستخدم بدل رقم الموبايل عشان نعرف نفتح أنهي حساب.' : 'في أكتر من حساب بنفس الاسم والباسورد، سجّل دخول برقم الموبايل بدل الاسم');
     if ((ok[0].passkeys || []).length && !pkOff()) {
       const now = Date.now(); for (const [k, v] of pend2) if (v.exp < now) pend2.delete(k); for (const [k, v] of enrollTk) if (v.exp < now) enrollTk.delete(k);
       const pt = crypto.randomBytes(24).toString('hex'); pend2.set(pt, { userId: ok[0].id, exp: now + 600000 });
@@ -477,6 +478,7 @@ async function api(req, res, url) {
     // حساب داخل بجوجل وماعندوش باسورد: مسجّل دخول بالفعل، فمش محتاج باسورد قديم
     if (!u.noPass && !crypto.timingSafeEqual(Buffer.from(await hashA(String(b.oldPassword || ''), u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) throw new Err(400, 'الباسورد القديم غلط');
     if (np.length < 6) throw new Err(400, 'الباسورد الجديد لازم 6 حروف على الأقل');
+    { const sibs = u.phone ? db.users.filter(x => x.id !== u.id && x.phone === u.phone).slice(0, 20) : []; if (sibs.length) { const sh = await Promise.all(sibs.map(y => hashA(np, y.salt))); if (sibs.some((y, i) => crypto.timingSafeEqual(Buffer.from(sh[i], 'hex'), Buffer.from(y.hash, 'hex')))) throw new Err(409, 'الباسورد ده هو باسورد حساب تاني على نفس رقم الموبايل. لو ده حسابك، سجّل دخول بيه على الحساب القديم، أو اختار باسورد مختلف هنا.'); } }
     u.salt = crypto.randomBytes(16).toString('hex'); u.hash = await hashA(np, u.salt); delete u.noPass; save(db); return send(res, 200, { ok: true });
   }
   if (m === 'POST' && p === '/api/google/complete') {
@@ -485,7 +487,6 @@ async function api(req, res, url) {
     const b = await body(req), country = cc(b.country); if (!country) throw new Err(400, 'اختار الدولة');
     const phone = normPhone(b.phone); if (!phone || (country === 'EG') !== !phone.startsWith('+')) throw new Err(400, country === 'EG' ? 'اكتب رقم موبايل مصري صحيح (مثال 01012345678)' : 'اكتب رقمك بالصيغة الدولية، مثال +966501234567');
     if (db.users.some(x => x.email === g.email)) throw new Err(409, 'الإيميل ده مربوط بحساب تاني');
-    if (db.users.some(x => x.phone === phone)) throw new Err(409, 'الرقم ده مسجل بحساب تاني. سجّل دخول بحسابك القديم من صفحة الدخول، وبعدها اربطه بجوجل من الإعدادات');
     const nu = { id: db.nextId++, username: gUniq(g.email), salt: crypto.randomBytes(16).toString('hex'), hash: crypto.randomBytes(32).toString('hex'), noPass: true, role: 'customer', phone, country, status: 'active', createdAt: new Date().toISOString(), email: g.email, google: { sub: g.sub, email: g.email, name: g.name || '', at: new Date().toISOString() } };
     db.users.push(nu); save(db);
     return send(res, 200, { user: pub(nu) }, { 'Set-Cookie': [sidCookie(nu), cookieStr('gp', '', 0, req)] });
