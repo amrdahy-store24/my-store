@@ -527,7 +527,7 @@ async function pkPanel() {
   app.appendChild(d);
 }
 async function auth(v) {
-  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} if (r.step === 'passkey') { window.pkPending = r.pt; window.pkTicket = r.ticket || ''; const en = $('#enw'); if (en && r.admin && r.ticket) en.style.display = ''; const rt = $('#pkretry'); if (!rt) { const d = document.createElement('div'); d.className = 'alt'; d.id = 'pkretry'; d.style.display = 'none'; d.innerHTML = '<a onclick="pk2fa(window.pkPending)" style="font-weight:800">جرّب خطوة البصمة تاني</a>'; $('#m').after(d); } if (v === 'register') promoPk = true; return pk2fa(r.pt); } if (v === 'register') { promoPk = true; custPushAsk(); } await afterLogin(r.user); }
+  try { const r = await api('/api/' + v, 'POST', { username: $('#u').value, password: $('#p').value, phone: v === 'register' ? $('#ph').value : undefined, country: v === 'register' ? $('#cn').value : undefined, captcha: $('#cp').value, captchaToken: window.capTok }); try { if (v === 'login') { const rm = $('#rm'); if (rm && rm.checked) localStorage.setItem('ru', $('#u').value.trim()); else localStorage.removeItem('ru'); } } catch {} if (r.step === 'passkey') { window.pkPending = r.pt; window.pkTicket = r.ticket || ''; const en = $('#enw'); if (en && r.admin && r.ticket) en.style.display = ''; const rt = $('#pkretry'); if (!rt) { const d = document.createElement('div'); d.className = 'alt'; d.id = 'pkretry'; d.style.display = 'none'; d.innerHTML = '<a onclick="pk2fa(window.pkPending)" style="font-weight:800">جرّب خطوة البصمة تاني</a>'; $('#m').after(d); } if (v === 'register') promoPk = true; return pk2fa(r.pt); } if (v === 'register') { promoPk = true; } await afterLogin(r.user); }
   catch (e) { $('#m').innerHTML = msg(e.message); const w = $('#capw'); if (e.capReq && w) w.style.display = ''; const en = $('#enw'); if (e.pkOnly && en) { window.pkTicket = e.pkTicket || ''; en.style.display = ''; } if (v === 'register' || (w && w.style.display !== 'none')) loadCap(); }
 }
 function forgotView(f) {
@@ -556,7 +556,7 @@ const stc = s => ({ 'جديد': '', 'تم الشحن': 's2', 'تم التسلي�
 async function ordersView(f) {
   if (!me) return goR('login');
   const { orders } = await api('/api/orders');
-  $('#app').innerHTML = f + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
+  $('#app').innerHTML = f + (me.role === 'customer' ? pushCard() : '') + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
   <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
 }
@@ -806,7 +806,7 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 
 function settingsView(f) {
   if (!me) return goR('login');
-  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${me.role === 'admin' ? 'الإعدادات' : 'حسابي وإعدادات الحماية'}</h2><div id="m"></div>
+  $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${me.role === 'admin' ? 'الإعدادات' : 'حسابي وإعدادات الحماية'}</h2><div id="m"></div>` + (me.role === 'customer' ? (pushCard(true) || pushOffCard()) : '') + `
   <div class="panel"><h2>${me.hasPass ? 'تغيير الباسورد' : 'اعمل باسورد لحسابك'}</h2><div id="pm"></div>${me.hasPass ? '<label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password">' : '<p class="small">حسابك داخل بجوجل. لو عايز باسورد كمان كخطة بديلة، حدده من هنا، وبعدها تقدر تفعّل البصمة.</p>'}<label>${me.hasPass ? 'الباسورد الجديد' : 'الباسورد'}</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">${me.hasPass ? 'حفظ الباسورد الجديد' : 'حفظ الباسورد'}</button></div>
   ${me.role === 'customer' ? `<div class="panel"><h2>الدخول بجوجل</h2>${me.google ? `<p class="small">حسابك مربوط بجوجل${me.email ? ' (' + esc(me.email) + ')' : ''}. تقدر تدخل بيه بضغطة من غير باسورد.</p>${me.hasPass ? '<button class="btn wide gray" onclick="gUnlink()">افصل الربط</button>' : '<p class="small">اعمل باسورد الأول لو عايز تفصل الربط.</p>'}` : `<p class="small">اربط حسابك بجوجل عشان تدخل بعد كده بضغطة واحدة من غير باسورد.</p><a class="gbtn" href="/api/auth/google?mode=link">${GSVG}<span>اربط حساب جوجل</span></a>`}</div>` : ''}`;
   return Promise.resolve();
@@ -818,7 +818,7 @@ async function gDone() {
   const btn = document.querySelector('.panel.narrow .btn.wide'), ph = ($('#ph') || {}).value || '', cn = ($('#cn') || {}).value || COUNTRY;
   if (!ph.trim()) { $('#m').innerHTML = msg('اكتب رقم الموبايل'); return; }
   if (btn) { if (btn.disabled) return; btn.disabled = true; }
-  try { const r = await api('/api/google/complete', 'POST', { country: cn, phone: ph }); custPushAsk(); await afterLogin(r.user); }
+  try { const r = await api('/api/google/complete', 'POST', { country: cn, phone: ph }); await afterLogin(r.user); }
   catch (e) { $('#m').innerHTML = msg(e.message); if (btn) btn.disabled = false; }
 }
 async function gUnlink() {
@@ -964,14 +964,23 @@ async function ensureThumbs() {
   if (thumbBusy || !me || me.role !== 'admin') return; thumbBusy = true;
   try { for (const p of products.slice()) { if (!p.image || p.thumb || !p.image.startsWith('/img/')) continue; try { await api('/api/products/' + p.id + '/thumb', 'PUT', { thumb: await mkThumb(p.image) }); } catch (e) {} } } finally { thumbBusy = false; }
 }
-async function custPushAsk() {
+const pushOk = (force) => { try { return ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && Notification.permission !== 'denied' && Notification.permission !== 'granted' && (force || localStorage.getItem('pnSkip') !== '1')); } catch { return false; } };
+const pushCard = (force) => pushOk(force) ? `<div class="panel" id="pnc"><h2>إشعارات الطلبات</h2><p class="small">فعّل الإشعارات وهتوصلك رسالة على موبايلك أول ما طلبك يتشحن أو يتسلم، وأول ما ينزل منتج جديد. مش هتوصلك رسايل دعاية.</p>${(isIOS() && !standalone()) ? '<p class="small">على الآيفون: دوس زرار المشاركة في سفاري، اختار «إضافة إلى الشاشة الرئيسية»، وافتح المتجر من الأيقونة اللي اتضافت، وبعدها فعّل الإشعارات من هنا.</p>' : ''}<div class="row"><button class="btn" onclick="pushEnable()">فعّل الإشعارات</button><button class="btn gray" onclick="pushSkip()">مش دلوقتي</button></div><div id="pnm"></div></div>` : '';
+async function pushEnable() {
+  const m = $('#pnm');
   try {
-    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) || Notification.permission === 'denied') return;
-    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission(); if (perm !== 'granted') return;
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { if (m) m.innerHTML = msg('لازم تدوس «سماح» عشان الإشعارات تشتغل. لو رفضت قبل كده، فعّلها من إعدادات الموقع في المتصفح.'); return; }
     const reg = await navigator.serviceWorker.ready, { key } = await (await fetch('/api/push/key-public')).json(); let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
     await api('/api/push/csub', 'POST', { endpoint: sub.endpoint });
-  } catch {}
+    const c = $('#pnc'); if (c) c.innerHTML = '<h2>إشعارات الطلبات</h2>' + msg('تم تفعيل الإشعارات ✓ هتوصلك رسالة أول ما طلبك يتشحن أو يتسلم.', 'ok');
+  } catch (e) { if (m) m.innerHTML = msg('معرفتش أفعّل الإشعارات: ' + (e.message || 'المتصفح رفض')); }
+}
+function pushSkip() { try { localStorage.setItem('pnSkip', '1'); } catch {} const c = $('#pnc'); if (c) c.remove(); }
+const pushOffCard = () => { try { return (me && me.role === 'customer' && 'Notification' in window && Notification.permission === 'granted') ? `<div class="panel" id="pno"><h2>إشعارات الطلبات</h2><p class="small">الإشعارات مفعّلة على الجهاز ده. هتوصلك رسالة أول ما طلبك يتشحن أو يتسلم.</p><button class="btn gray" onclick="pushDisable()">إيقاف الإشعارات على الجهاز ده</button><div id="pnm"></div></div>` : ''; } catch { return ''; } };
+async function pushDisable() {
+  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/cunsub', 'POST', { endpoint: sub.endpoint }); await sub.unsubscribe(); } const c = $('#pno'); if (c) c.innerHTML = '<h2>إشعارات الطلبات</h2>' + msg('اتوقفت الإشعارات على الجهاز ده.', 'ok'); } catch (e) { const m = $('#pnm'); if (m) m.innerHTML = msg('معرفتش أوقفها: ' + (e.message || '')); }
 }
 
 let ADM = { c: [], s: [], g: {} };
