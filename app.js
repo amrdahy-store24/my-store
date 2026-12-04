@@ -169,7 +169,7 @@ async function go0(v, arg, quiet, pop) {
   if (v === 'forgot') return forgotView(f);
   if (v === 'gnew') return gnewView(f);
   if (v === 'orders') return ordersView(f);
-  if (v === 'settings') return settingsView(f).then(pkPanel);
+  if (v === 'settings') return settingsView(f).then(() => (me && !me.hasPass) ? null : pkPanel());
   if (v === 'admin') return adminView(f, arg).then(admTiles).then(chAdminPanel).then(admTiles).then(visAdminPanel).then(favAdminPanel).then(admTiles).then(pkPanel).then(admTiles).then(extraPanels).then(admTiles);
 }
 const CATS = (typeof window !== 'undefined' && window.CATEGORIES) || [];
@@ -802,7 +802,7 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 function settingsView(f) {
   if (!me) return goR('login');
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${me.role === 'admin' ? 'الإعدادات' : 'حسابي وإعدادات الحماية'}</h2><div id="m"></div>
-  <div class="panel"><h2>${me.hasPass ? 'تغيير الباسورد' : 'اعمل باسورد لحسابك'}</h2><div id="pm"></div>${me.hasPass ? '<label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password">' : '<p class="small">حسابك داخل بجوجل. لو عايز باسورد كمان كخطة بديلة، حدده من هنا.</p>'}<label>${me.hasPass ? 'الباسورد الجديد' : 'الباسورد'}</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">${me.hasPass ? 'حفظ الباسورد الجديد' : 'حفظ الباسورد'}</button></div>
+  <div class="panel"><h2>${me.hasPass ? 'تغيير الباسورد' : 'اعمل باسورد لحسابك'}</h2><div id="pm"></div>${me.hasPass ? '<label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password">' : '<p class="small">حسابك داخل بجوجل. لو عايز باسورد كمان كخطة بديلة، حدده من هنا، وبعدها تقدر تفعّل البصمة.</p>'}<label>${me.hasPass ? 'الباسورد الجديد' : 'الباسورد'}</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">${me.hasPass ? 'حفظ الباسورد الجديد' : 'حفظ الباسورد'}</button></div>
   ${me.role === 'customer' ? `<div class="panel"><h2>الدخول بجوجل</h2>${me.google ? `<p class="small">حسابك مربوط بجوجل${me.email ? ' (' + esc(me.email) + ')' : ''}. تقدر تدخل بيه بضغطة من غير باسورد.</p>${me.hasPass ? '<button class="btn wide gray" onclick="gUnlink()">افصل الربط</button>' : '<p class="small">اعمل باسورد الأول لو عايز تفصل الربط.</p>'}` : `<p class="small">اربط حسابك بجوجل عشان تدخل بعد كده بضغطة واحدة من غير باسورد.</p><a class="gbtn" href="/api/auth/google?mode=link">${GSVG}<span>اربط حساب جوجل</span></a>`}</div>` : ''}`;
   return Promise.resolve();
 }
@@ -813,7 +813,7 @@ async function gDone() {
   const btn = document.querySelector('.panel.narrow .btn.wide'), ph = ($('#ph') || {}).value || '', cn = ($('#cn') || {}).value || COUNTRY;
   if (!ph.trim()) { $('#m').innerHTML = msg('اكتب رقم الموبايل'); return; }
   if (btn) { if (btn.disabled) return; btn.disabled = true; }
-  try { const r = await api('/api/google/complete', 'POST', { country: cn, phone: ph }); promoPk = true; custPushAsk(); await afterLogin(r.user); }
+  try { const r = await api('/api/google/complete', 'POST', { country: cn, phone: ph }); custPushAsk(); await afterLogin(r.user); }
   catch (e) { $('#m').innerHTML = msg(e.message); if (btn) btn.disabled = false; }
 }
 async function gUnlink() {

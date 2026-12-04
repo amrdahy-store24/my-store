@@ -342,7 +342,6 @@ async function api(req, res, url) {
     const usr = db.users.find(x => x.google && x.google.sub === sub) || db.users.find(x => x.email && x.email === em);
     if (usr) {
       if (usr.role !== 'customer') return redirect(res, '/?googerr=admin', kill);
-      if ((usr.passkeys || []).length) return redirect(res, '/?googerr=passkey', kill);
       if (!usr.google || usr.google.sub !== sub) { usr.google = { sub, email: em, name, at: new Date().toISOString() }; usr.email = em; save(db); }
       return redirect(res, '/?goog=in' + (st.n ? '&next=' + st.n : ''), { 'Set-Cookie': [sidCookie(usr), kill['Set-Cookie']] });
     }
@@ -391,6 +390,7 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/passkeys') { need(u); return send(res, 200, { keys: (u.passkeys || []).map(k => ({ id: k.id, name: k.name, createdAt: k.createdAt })), adminOnly: u.role === 'admin' && !pkOff() }); }
   if (m === 'POST' && p === '/api/passkey/register/options') {
     const b = await body(req);
+    if (u && u.noPass) throw new Err(400, 'الحساب ده بيدخل بجوجل. اعمل باسورد الأول لو عايز تفعّل البصمة');
     if (!u && b.ticket) { const e2 = enrollTk.get(String(b.ticket)); if (!e2 || e2.exp < Date.now()) throw new Err(400, 'انتهت صلاحية الإضافة، سجّل دخول تاني'); const u2 = db.users.find(x => x.id === e2.userId); if (!u2 || u2.role !== 'admin') throw new Err(400, 'حساب غير صالح'); return send(res, 200, { ticket: String(b.ticket), ...pkRegOptions(u2, req) }); }
     need(u); return send(res, 200, pkRegOptions(u, req));
   }
