@@ -23,7 +23,11 @@ const SUN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke=
 function paintTheme() { const d = document.documentElement.getAttribute('data-theme') === 'dark'; const b = $('#tg'); if (b) { b.innerHTML = d ? SUN : MOON; b.title = d ? 'الوضع الفاتح' : 'الوضع الداكن'; } }
 function toggleTheme() { const d = document.documentElement.getAttribute('data-theme') === 'dark'; if (d) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', 'dark'); try { localStorage.setItem('theme', d ? 'light' : 'dark'); } catch {} paintTheme(); }
 paintTheme();
-let cfg = { ownerWhatsapp: '' }; fetch('/api/config').then(r => r.json()).then(c => { cfg = c; }).catch(() => {});
+let cfg = { ownerWhatsapp: '' };
+const cfgP = fetch('/api/config').then(r => r.json()).then(c => { cfg = c; }).catch(() => {});
+const GON = () => !!(cfg && cfg.google);
+const GSVG = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2045c0-.6381-.0573-1.2518-.1636-1.8409H9v3.4814h4.8436c-.2086 1.125-.8427 2.0782-1.7959 2.7164v2.2581h2.9087c1.7018-1.5668 2.6836-3.874 2.6836-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.4673-.806 5.9564-2.1805l-2.9087-2.2581c-.8059.54-1.8368.859-3.0477.859-2.344 0-4.3282-1.5831-5.036-3.7104H.9574v2.3318C2.4382 15.9832 5.4818 18 9 18z"/><path fill="#FBBC05" d="M3.964 10.71c-.18-.54-.2822-1.1168-.2822-1.71s.1023-1.17.2823-1.71V4.9582H.9573A8.9965 8.9965 0 000 9c0 1.4523.3477 2.8268.9573 4.0418L3.964 10.71z"/><path fill="#EA4335" d="M9 3.5795c1.3214 0 2.5077.4541 3.4405 1.346l2.5813-2.5814C13.4632.8918 11.4259 0 9 0 5.4818 0 2.4382 2.0168.9573 4.9582L3.964 7.29C4.6718 5.1627 6.656 3.5795 9 3.5795z"/></svg>';
+const GERR = { off: 'الدخول بجوجل مش متفعّل دلوقتي', denied: 'لغيت الدخول بجوجل', state: 'انتهت صلاحية المحاولة، جرّب تاني', google: 'جوجل مرجّعش بيانات الحساب، جرّب تاني', taken: 'حساب جوجل ده مربوط بحساب تاني عندنا', admin: 'الدخول بجوجل للحسابات العادية بس', passkey: 'حسابك فيه بصمة مفعّلة، سجّل دخول بالباسورد عشان نطلب البصمة', login: 'سجّل دخولك الأول' };
 const WM = (cls = '') => `<span class="wm ${cls}" dir="ltr">tekm<svg viewBox="0 0 150 90" aria-hidden="true"><circle cx="45" cy="45" r="30" fill="none" stroke="url(#tkg)" stroke-width="12"/><circle cx="105" cy="45" r="30" fill="none" stroke="url(#tkg)" stroke-width="12"/></svg></span>`;
 function nav() {
   const b = (v, ic, t, x = '') => `<button class="${view === v ? 'on' : ''}" onclick="go('${v}')"><span class="ic">${ic}</span><span class="t">${t}</span>${x}</button>`;
@@ -163,6 +167,7 @@ async function go0(v, arg, quiet, pop) {
   if (v === 'cart') return cartView(f);
   if (v === 'login' || v === 'register') return authView(v, f);
   if (v === 'forgot') return forgotView(f);
+  if (v === 'gnew') return gnewView(f);
   if (v === 'orders') return ordersView(f);
   if (v === 'settings') return settingsView(f).then(pkPanel);
   if (v === 'admin') return adminView(f, arg).then(admTiles).then(chAdminPanel).then(admTiles).then(visAdminPanel).then(favAdminPanel).then(admTiles).then(pkPanel).then(admTiles).then(extraPanels).then(admTiles);
@@ -450,7 +455,8 @@ async function checkout() {
 async function loadCap() { const el = document.getElementById('cap'); if (!el) return; try { const c = await api('/api/captcha'); window.capTok = c.token; el.innerHTML = c.svg + '<button type="button" class="caprf" onclick="loadCap()" aria-label="تحديث">↻</button>'; const i = document.getElementById('cp'); if (i) i.value = ''; } catch (e) { el.textContent = 'تعذّر تحميل الكود، اضغط تحديث'; } }
 function authView(v, f) {
   const reg = v === 'register';
-  $('#app').innerHTML = `<div class="panel narrow"><div class="ai">${WM('big')}</div><h2>${reg ? 'إنشاء حساب جديد' : 'أهلاً بيك تاني'}</h2><p class="small" style="margin-top:-8px">${reg ? 'سجّل في ثواني وابدأ اطلب' : 'سجّل دخولك عشان تكمل طلباتك'}</p>${f}<div id="m"></div><label>${reg ? 'اسم المستخدم' : 'اسم المستخدم أو رقم الموبايل'}</label><input id="u" autocomplete="username" autocapitalize="none">
+  const gb = GON() ? `<a class="gbtn" href="/api/auth/google${after && after.v === 'cart' ? '?next=cart' : ''}">${GSVG}<span>${reg ? 'سجّل بحساب جوجل' : 'كمّل بحساب جوجل'}</span></a><div class="orsep"><span>أو</span></div>` : '';
+  $('#app').innerHTML = `<div class="panel narrow"><div class="ai">${WM('big')}</div><h2>${reg ? 'إنشاء حساب جديد' : 'أهلاً بيك تاني'}</h2><p class="small" style="margin-top:-8px">${reg ? 'سجّل في ثواني وابدأ اطلب' : 'سجّل دخولك عشان تكمل طلباتك'}</p>${gb}${f}<div id="m"></div><label>${reg ? 'اسم المستخدم' : 'اسم المستخدم أو رقم الموبايل'}</label><input id="u" autocomplete="username" autocapitalize="none">
   ${reg ? `<label>الدولة</label><select id="cn" onchange="regCountry(this.value)">${cOpts(COUNTRY)}</select><label>رقم الموبايل</label><input id="ph" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}">` : ''}<label>الباسورد</label><input id="p" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"><div id="capw" ${reg ? '' : 'style="display:none"'}><label>كود التحقق (عشان نتأكد إنك مش روبوت)</label><div class="cap" id="cap"></div><input id="cp" onkeydown="if(event.key==='Enter')auth(\'${v}\')" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="اكتب الحروف اللي في الصورة" dir="ltr" style="text-align:center;letter-spacing:3px"></div>
   ${reg ? '' : '<label class="rmb"><input type="checkbox" id="rm"><span>تذكرني</span></label>'}
   ${reg ? '' : '<div class="alt" id="enw" style="display:none;margin-bottom:8px"><a onclick="pkEnroll()" style="font-weight:800">تسجيل الجهاز ده كجهاز الأدمن (PIN الكمبيوتر أو بصمة أو موبايلك بـ QR)</a></div>'}
@@ -530,7 +536,8 @@ async function forgot() {
     $('#m').innerHTML = msg('لو البيانات مظبوطة، طلبك وصل للإدارة وهيتواصلوا معاك على رقم الموبايل بباسورد مؤقت خلال وقت قصير.', 'ok'); loadCap(); } catch (e) { $('#m').innerHTML = msg(e.message); loadCap(); }
 }
 async function chPw() {
-  try { await api('/api/password', 'POST', { oldPassword: $('#op').value, newPassword: $('#np').value }); $('#op').value = $('#np').value = ''; $('#pm').innerHTML = msg('اتغير الباسورد ✓', 'ok'); } catch (e) { $('#pm').innerHTML = msg(e.message); }
+  const had = !!(me && me.hasPass);
+  try { await api('/api/password', 'POST', { oldPassword: $('#op') ? $('#op').value : '', newPassword: $('#np').value }); if (me) me.hasPass = true; flash = msg(had ? 'اتغير الباسورد ✓' : 'تم حفظ الباسورد ✓ هتقدر تدخل بيه من صفحة الدخول', 'ok'); go('settings'); } catch (e) { $('#pm').innerHTML = msg(e.message); }
 }
 async function delUser(id, name) { if (!confirm('متأكد إنك عايز تحذف العميل ' + name + '؟ (طلباته القديمة هتفضل)')) return; try { await api('/api/users/' + id, 'DELETE'); flash = msg('اتحذف العميل ✓', 'ok'); } catch (e) { flash = msg(e.message); } go('admin'); }
 async function resetUser(id, name, phone) {
@@ -683,7 +690,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData()]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } { const pm = /^\/p\/(\d+)\/?$/.exec(location.pathname); if (pm) { const pid = +pm[1]; if (products.some(p => p.id === pid && vis(p))) { v0 = 'prod'; a0 = pid; try { history.replaceState({ v: 'prod', arg: pid }, '', '/p/' + pid); } catch {} } else { v0 = 'shop'; a0 = undefined; try { history.replaceState({ v: 'shop' }, '', '/'); } catch {} } } } await go(v0, a0, true); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
+(async () => { const gq = new URLSearchParams(location.search), gm = gq.get('goog') || '', ge = gq.get('googerr') || ''; if (gm || ge) { try { history.replaceState(null, '', '/'); } catch (e) {} } if (gm === 'new' && gq.get('next') === 'cart') after = { v: 'cart' }; const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, loadData(), cfgP]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = !gm && !ge && st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } if (gm === 'new') { v0 = 'gnew'; a0 = undefined; } else if (gm === 'linked') { v0 = 'settings'; a0 = undefined; } else if (gm === 'in') { v0 = gq.get('next') === 'cart' ? 'cart' : 'shop'; a0 = undefined; } else if (ge) { v0 = me ? 'shop' : 'login'; a0 = undefined; } { const pm = /^\/p\/(\d+)\/?$/.exec(location.pathname); if (pm) { const pid = +pm[1]; if (products.some(p => p.id === pid && vis(p))) { v0 = 'prod'; a0 = pid; try { history.replaceState({ v: 'prod', arg: pid }, '', '/p/' + pid); } catch {} } else { v0 = 'shop'; a0 = undefined; try { history.replaceState({ v: 'shop' }, '', '/'); } catch {} } } } if (gm === 'in' && me) flash = msg('أهلاً ' + me.username, 'ok'); else if (gm === 'linked') flash = msg('تم ربط حسابك بجوجل ✓', 'ok'); else if (ge) flash = msg(GERR[ge] || 'حصلت مشكلة في الدخول بجوجل، جرّب تاني'); await go(v0, a0, true); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;
@@ -795,8 +802,24 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 function settingsView(f) {
   if (!me) return goR('login');
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">${me.role === 'admin' ? 'الإعدادات' : 'حسابي وإعدادات الحماية'}</h2><div id="m"></div>
-  <div class="panel"><h2>تغيير الباسورد</h2><div id="pm"></div><label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password"><label>الباسورد الجديد</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">حفظ الباسورد الجديد</button></div>`;
+  <div class="panel"><h2>${me.hasPass ? 'تغيير الباسورد' : 'اعمل باسورد لحسابك'}</h2><div id="pm"></div>${me.hasPass ? '<label>الباسورد الحالي</label><input id="op" type="password" autocomplete="current-password">' : '<p class="small">حسابك داخل بجوجل. لو عايز باسورد كمان كخطة بديلة، حدده من هنا.</p>'}<label>${me.hasPass ? 'الباسورد الجديد' : 'الباسورد'}</label><input id="np" type="password" autocomplete="new-password"><button class="btn wide" onclick="chPw()">${me.hasPass ? 'حفظ الباسورد الجديد' : 'حفظ الباسورد'}</button></div>
+  ${me.role === 'customer' ? `<div class="panel"><h2>الدخول بجوجل</h2>${me.google ? `<p class="small">حسابك مربوط بجوجل${me.email ? ' (' + esc(me.email) + ')' : ''}. تقدر تدخل بيه بضغطة من غير باسورد.</p>${me.hasPass ? '<button class="btn wide gray" onclick="gUnlink()">افصل الربط</button>' : '<p class="small">اعمل باسورد الأول لو عايز تفصل الربط.</p>'}` : `<p class="small">اربط حسابك بجوجل عشان تدخل بعد كده بضغطة واحدة من غير باسورد.</p><a class="gbtn" href="/api/auth/google?mode=link">${GSVG}<span>اربط حساب جوجل</span></a>`}</div>` : ''}`;
   return Promise.resolve();
+}
+function gnewView(f) {
+  $('#app').innerHTML = `<div class="panel narrow"><div class="ai">${WM('big')}</div><h2>فاضل خطوة واحدة</h2><p class="small" style="margin-top:-8px">حساب جوجل جاهز. محتاجين الدولة ورقم الموبايل عشان نوصّلك الطلب.</p>${f}<div id="m"></div><label>الدولة</label><select id="cn" onchange="regCountry(this.value)">${cOpts(COUNTRY)}</select><label>رقم الموبايل</label><input id="ph" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" placeholder="${COUNTRY === 'EG' ? '01xxxxxxxxx' : '+9665xxxxxxxx'}"><button class="btn wide" onclick="gDone()">كمّل الحساب</button><div class="alt"><a onclick="go('login')">رجوع لتسجيل الدخول</a></div></div>`;
+}
+async function gDone() {
+  const btn = document.querySelector('.panel.narrow .btn.wide'), ph = ($('#ph') || {}).value || '', cn = ($('#cn') || {}).value || COUNTRY;
+  if (!ph.trim()) { $('#m').innerHTML = msg('اكتب رقم الموبايل'); return; }
+  if (btn) { if (btn.disabled) return; btn.disabled = true; }
+  try { const r = await api('/api/google/complete', 'POST', { country: cn, phone: ph }); promoPk = true; custPushAsk(); await afterLogin(r.user); }
+  catch (e) { $('#m').innerHTML = msg(e.message); if (btn) btn.disabled = false; }
+}
+async function gUnlink() {
+  if (!confirm('تفصل حساب جوجل عن حسابك؟ هتقدر تدخل بالباسورد بس.')) return;
+  try { await api('/api/google/unlink', 'POST', {}); me = (await api('/api/me')).user; flash = msg('تم فصل جوجل ✓', 'ok'); go('settings'); }
+  catch (e) { $('#m').innerHTML = msg(e.message); }
 }
 function pkPromo() {
   if (!me || me.role !== 'customer' || document.getElementById('pkpromo')) return;

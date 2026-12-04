@@ -9,6 +9,8 @@ const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
 // رقم واتساب صاحب المتجر (بصيغة دولية بدون + ). غيّره من هنا أو من متغير OWNER_WHATSAPP في Render
 const OWNER_WHATSAPP = process.env.OWNER_WHATSAPP || '201019525320';
+// الدخول بحساب جوجل: المتغيرين دول بيتحددوا في Render (Environment). لو مش موجودين الزر مش هيظهر
+const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID || '', GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 
 function hash(pw, salt) { return crypto.scryptSync(pw, salt, 32).toString('hex'); }
 // async hashing: runs in the thread pool (event loop stays free), max 2 at once, bounded queue
@@ -107,10 +109,20 @@ function getUser(req) {
   const id = m && sessions.get(m[1]);
   return id ? db.users.find(u => u.id === id) : null;
 }
-const pub = u => u && { id: u.id, username: u.username, role: u.role, status: u.status || 'active', phone: u.phone || '', country: u.country || 'EG', favs: Array.isArray(u.favs) ? u.favs : [] };
+const pub = u => u && { id: u.id, username: u.username, role: u.role, status: u.status || 'active', phone: u.phone || '', country: u.country || 'EG', favs: Array.isArray(u.favs) ? u.favs : [], email: u.email || '', google: !!(u.google && u.google.sub), hasPass: !u.noPass };
 function normPhone(v) { let x = String(v || '').replace(/[\s\-()]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); if (x.startsWith('+20')) x = '0' + x.slice(3); else if (x.startsWith('0020')) x = '0' + x.slice(4); return /^\+\d{8,15}$/.test(x) ? x : /^01[0125]\d{8}$/.test(x) ? x : ''; }
 class Err extends Error { constructor(code, msg, extra) { super(msg); this.code = code; if (extra) this.extra = extra; } }
 function need(u, role) { if (!u) throw new Err(401, 'سجّل دخولك الأول'); if (role && u.role !== role) throw new Err(403, 'غير مسموح'); }
+// ===== الدخول بحساب جوجل (OAuth) =====
+const googleOn = () => !!(GOOGLE_ID && GOOGLE_SECRET);
+function baseUrl(req) { const h = String(req.headers['x-forwarded-host'] || req.headers.host || 'tekmoo.onrender.com'); const p = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(h) ? 'http://' : 'https://'; return process.env.PUBLIC_URL || (p + h); }
+function cookieGet(req, name) { const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(req.headers.cookie || ''); return m ? decodeURIComponent(m[1]) : ''; }
+function cookieStr(name, val, max, req) { const sec = baseUrl(req).startsWith('https:') ? '; Secure' : ''; return name + '=' + encodeURIComponent(val) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + max + sec; }
+function oauthKey() { if (!db.oauthKey) { db.oauthKey = crypto.randomBytes(32).toString('hex'); saveSoon(); } return Buffer.from(db.oauthKey, 'hex'); }
+function signJ(o) { const b = Buffer.from(JSON.stringify(o)).toString('base64url'), s = crypto.createHmac('sha256', oauthKey()).update(b).digest('base64url'); return b + '.' + s; }
+function unsignJ(t) { const s = String(t || ''), i = s.indexOf('.'); if (i < 1) return null; const b = s.slice(0, i), sig = s.slice(i + 1), want = crypto.createHmac('sha256', oauthKey()).update(b).digest('base64url'); if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null; try { const o = JSON.parse(Buffer.from(b, 'base64url').toString()); return o && o.exp > Date.now() ? o : null; } catch { return null; } }
+function redirect(res, to, headers = {}) { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', ...headers }); res.end(); }
+function gUniq(email) { let b = String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 16); if (b.length < 3) b = (b + 'tekmoo').slice(0, 6); if (normPhone(b)) b = 'u' + b; let n = b, i = 1; while (db.users.some(x => x.username === n)) { i++; n = b.slice(0, 16) + i; } return n; }
 
 
 // ردود الشات التلقائي (قابلة للتعديل من لوحة التحكم). k = كلمات مفتاحية للمطابقة
@@ -294,6 +306,48 @@ async function api(req, res, url) {
   const u = getUser(req), m = req.method, p = url.pathname;
   let r;
   if (m === 'GET' && p === '/api/captcha') return send(res, 200, makeCaptcha());
+  if (m === 'GET' && p === '/api/auth/google') {
+    if (!googleOn()) return redirect(res, '/?googerr=off');
+    const mode = url.searchParams.get('mode') === 'link' ? 'link' : '', nxt = url.searchParams.get('next') === 'cart' ? 'cart' : '';
+    if (mode === 'link' && (!u || u.role !== 'customer')) return redirect(res, '/?googerr=login');
+    const ver = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(16).toString('hex');
+    const st = signJ({ n: nxt, m: mode, uid: mode === 'link' ? u.id : 0, s: nonce, v: ver, exp: Date.now() + 600000 });
+    const cb = baseUrl(req) + '/api/auth/google/callback';
+    const au = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GOOGLE_ID, redirect_uri: cb, response_type: 'code', scope: 'openid email profile', state: nonce, code_challenge: crypto.createHash('sha256').update(ver).digest('base64url'), code_challenge_method: 'S256', access_type: 'online', prompt: 'select_account' }).toString();
+    return redirect(res, au, { 'Set-Cookie': cookieStr('gst', st, 600, req) });
+  }
+  if (m === 'GET' && p === '/api/auth/google/callback') {
+    const kill = { 'Set-Cookie': cookieStr('gst', '', 0, req) }, st = unsignJ(cookieGet(req, 'gst'));
+    if (!googleOn()) return redirect(res, '/?googerr=off', kill);
+    if (url.searchParams.get('error')) return redirect(res, '/?googerr=denied', kill);
+    if (!st || url.searchParams.get('state') !== st.s || !url.searchParams.get('code')) return redirect(res, '/?googerr=state', kill);
+    const cb = baseUrl(req) + '/api/auth/google/callback';
+    let tk = null;
+    try {
+      const tr = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: String(url.searchParams.get('code')), client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET, redirect_uri: cb, grant_type: 'authorization_code', code_verifier: st.v }).toString(), signal: AbortSignal.timeout(15000) });
+      tk = await tr.json();
+    } catch (e) { console.error('google token:', e.message); }
+    if (!tk || !tk.access_token) { if (tk) console.error('google token err:', tk.error, tk.error_description); return redirect(res, '/?googerr=google', kill); }
+    let gi = null;
+    try { const ur = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tk.access_token }, signal: AbortSignal.timeout(15000) }); gi = await ur.json(); } catch (e) { console.error('google userinfo:', e.message); }
+    const sub = gi ? String(gi.sub || '') : '', em = gi ? String(gi.email || '').toLowerCase() : '', name = gi ? String(gi.name || '').slice(0, 80) : '';
+    if (!sub || !em || gi.email_verified === false) return redirect(res, '/?googerr=google', kill);
+    if (st.m === 'link') {
+      const cu = db.users.find(x => x.id === st.uid);
+      if (!cu || cu.role !== 'customer') return redirect(res, '/?googerr=login', kill);
+      if (db.users.some(x => x.id !== cu.id && ((x.google && x.google.sub === sub) || (x.email && x.email === em)))) return redirect(res, '/?googerr=taken', kill);
+      cu.google = { sub, email: em, name, at: new Date().toISOString() }; cu.email = em; save(db);
+      return redirect(res, '/?goog=linked', kill);
+    }
+    const usr = db.users.find(x => x.google && x.google.sub === sub) || db.users.find(x => x.email && x.email === em);
+    if (usr) {
+      if (usr.role !== 'customer') return redirect(res, '/?googerr=admin', kill);
+      if ((usr.passkeys || []).length) return redirect(res, '/?googerr=passkey', kill);
+      if (!usr.google || usr.google.sub !== sub) { usr.google = { sub, email: em, name, at: new Date().toISOString() }; usr.email = em; save(db); }
+      return redirect(res, '/?goog=in' + (st.n ? '&next=' + st.n : ''), { 'Set-Cookie': [sidCookie(usr), kill['Set-Cookie']] });
+    }
+    return redirect(res, '/?goog=new' + (st.n ? '&next=' + st.n : ''), { 'Set-Cookie': [cookieStr('gp', signJ({ sub, email: em, name, exp: Date.now() + 900000 }), 900, req), kill['Set-Cookie']] });
+  }
   if (m === 'POST' && p === '/api/register') {
     const b = await body(req); checkCaptcha(b); const username = String(b.username || '').trim().toLowerCase(), pw = String(b.password || '');
     if (!/^[a-z0-9_.]{3,20}$/.test(username)) throw new Err(400, 'اليوزر 3-20 حرف إنجليزي أو أرقام أو _ .');
@@ -408,9 +462,27 @@ async function api(req, res, url) {
   }
   if (m === 'POST' && p === '/api/password') {
     need(u); const b = await body(req), np = String(b.newPassword || '');
-    if (!crypto.timingSafeEqual(Buffer.from(await hashA(String(b.oldPassword || ''), u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) throw new Err(400, 'الباسورد القديم غلط');
+    // حساب داخل بجوجل وماعندوش باسورد: مسجّل دخول بالفعل، فمش محتاج باسورد قديم
+    if (!u.noPass && !crypto.timingSafeEqual(Buffer.from(await hashA(String(b.oldPassword || ''), u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) throw new Err(400, 'الباسورد القديم غلط');
     if (np.length < 6) throw new Err(400, 'الباسورد الجديد لازم 6 حروف على الأقل');
-    u.salt = crypto.randomBytes(16).toString('hex'); u.hash = await hashA(np, u.salt); save(db); return send(res, 200, { ok: true });
+    u.salt = crypto.randomBytes(16).toString('hex'); u.hash = await hashA(np, u.salt); delete u.noPass; save(db); return send(res, 200, { ok: true });
+  }
+  if (m === 'POST' && p === '/api/google/complete') {
+    const g = unsignJ(cookieGet(req, 'gp'));
+    if (!g || !g.sub || !g.email) throw new Err(401, 'انتهت صلاحية التسجيل، اضغط «كمّل بحساب جوجل» تاني');
+    const b = await body(req), country = cc(b.country); if (!country) throw new Err(400, 'اختار الدولة');
+    const phone = normPhone(b.phone); if (!phone || (country === 'EG') !== !phone.startsWith('+')) throw new Err(400, country === 'EG' ? 'اكتب رقم موبايل مصري صحيح (مثال 01012345678)' : 'اكتب رقمك بالصيغة الدولية، مثال +966501234567');
+    if (db.users.some(x => x.email === g.email)) throw new Err(409, 'الإيميل ده مربوط بحساب تاني');
+    if (db.users.some(x => x.phone === phone)) throw new Err(409, 'الرقم ده مسجل بحساب تاني. سجّل دخول بحسابك القديم من صفحة الدخول، وبعدها اربطه بجوجل من الإعدادات');
+    const nu = { id: db.nextId++, username: gUniq(g.email), salt: crypto.randomBytes(16).toString('hex'), hash: crypto.randomBytes(32).toString('hex'), noPass: true, role: 'customer', phone, country, status: 'active', createdAt: new Date().toISOString(), email: g.email, google: { sub: g.sub, email: g.email, name: g.name || '', at: new Date().toISOString() } };
+    db.users.push(nu); save(db);
+    return send(res, 200, { user: pub(nu) }, { 'Set-Cookie': [sidCookie(nu), cookieStr('gp', '', 0, req)] });
+  }
+  if (m === 'POST' && p === '/api/google/unlink') {
+    need(u);
+    if (!u.google) throw new Err(400, 'حسابك مش مربوط بجوجل');
+    if (u.noPass) throw new Err(400, 'اعمل باسورد لحسابك الأول، وبعدها تقدر تفصل جوجل');
+    delete u.google; delete u.email; save(db); return send(res, 200, { ok: true });
   }
   let mr;
   if (m === 'GET' && p === '/api/users') { need(u, 'admin'); return send(res, 200, { users: db.users.filter(x => x.role === 'customer').map(x => ({ id: x.id, username: x.username, phone: x.phone || '', status: x.status || 'active', createdAt: x.createdAt || '', resetAt: x.resetAt || '' })).reverse() }); }
@@ -486,7 +558,7 @@ async function api(req, res, url) {
     db.chatFaq = ov; save(db); return send(res, 200, { faq: chatFaq() });
   }
   if (m === 'GET' && p === '/api/categories') return send(res, 200, { categories: CATEGORIES });
-  if (m === 'GET' && p === '/api/config') return send(res, 200, { ownerWhatsapp: OWNER_WHATSAPP });
+  if (m === 'GET' && p === '/api/config') return send(res, 200, { ownerWhatsapp: OWNER_WHATSAPP, google: googleOn() });
   if (m === 'POST' && p === '/api/favs') {
     need(u); const b = await body(req), id = Number(b.id); if (!db.products.some(x => x.id === id)) throw new Err(404, 'المنتج مش موجود');
     const f = Array.isArray(u.favs) ? u.favs : []; const has = f.includes(id), on = b.on === undefined ? !has : !!b.on;
@@ -742,10 +814,11 @@ function pkRegFinish(u, b, req) {
 }
 const pkRate = new Map();
 function pkLimit(ip) { const now = Date.now(), a = (pkRate.get(ip) || []).filter(t => now - t < 600000); if (a.length >= 40) throw new Err(429, 'محاولات كتير، استنى شوية'); a.push(now); pkRate.set(ip, a); }
-function login(res, user) {
+function sidCookie(user) {
   const t = crypto.randomBytes(24).toString('hex'); sessions.set(t, user.id);
-  send(res, 200, { user: pub(user) }, { 'Set-Cookie': `sid=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800` });
+  return `sid=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`;
 }
+function login(res, user) { send(res, 200, { user: pub(user) }, { 'Set-Cookie': sidCookie(user) }); }
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 function start() { http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
