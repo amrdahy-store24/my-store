@@ -77,25 +77,39 @@ const QK = 'o_q';
 const qLoad = () => { try { const q = JSON.parse(localStorage.getItem(QK) || '[]'); return Array.isArray(q) ? q : []; } catch { return []; } };
 const qSave = q => { try { localStorage.setItem(QK, JSON.stringify(q.slice(-20))); } catch {} };
 let oq = qLoad();
+/* one-time: queued orders saved before ownership existed get attached to this device's last signed-in customer, never silently to whoever signs in later */
+try {
+  const legacy = oq.filter(x => x.uid === undefined);
+  if (legacy.length) {
+    let c = null; try { c = JSON.parse(localStorage.getItem('u_me') || 'null'); } catch {}
+    const okc = c && c.role === 'customer' && c.id ? c : null;
+    legacy.forEach(x => { x.uid = okc ? okc.id : null; x.uname = okc ? (okc.username || '') : ''; });
+    qSave(oq);
+  }
+} catch {}
 const isNetErr = e => !e || e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch/i.test(String(e && e.message || ''));
-const qAdd = (payload, seenTotal) => { const it = { cid: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), payload, seenTotal, at: new Date().toISOString(), status: 'wait', err: '', total: seenTotal }; oq.push(it); qSave(oq); return it; };
+const qAdd = (payload, seenTotal) => { const it = { cid: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), uid: (me && me.id) || null, uname: (me && me.username) || '', payload, seenTotal, at: new Date().toISOString(), status: 'wait', err: '', total: seenTotal }; oq.push(it); qSave(oq); return it; };
 const qPending = () => oq.filter(x => x.status !== 'sent');
+async function qClaim(cid) { const it = oq.find(x => x.cid === cid && !x.uid); if (!it || !me || !me.id) return; it.uid = me.id; it.uname = me.username || ''; qSave(oq); const n = await qFlush(); if (!n) go('orders'); }
 async function qFlush() {
-  if (!navigator.onLine || !oq.some(x => x.status === 'wait')) return 0;
+  if (!navigator.onLine || !me || !me.id) return 0;
+  const mine = oq.filter(x => x.status === 'wait' && x.uid === me.id);
+  if (!mine.length) return 0;
   let sent = 0, changed = false;
-  for (const it of oq) {
-    if (it.status !== 'wait') continue;
+  for (const it of mine) {
     try { const r = await api('/api/orders', 'POST', { ...it.payload, clientId: it.cid, clientAt: it.at, seenTotal: it.seenTotal }); it.status = 'sent'; it.orderId = r.order && r.order.id; it.sentAt = new Date().toISOString(); changed = true; sent++; }
     catch (e) { if (isNetErr(e)) break; it.status = 'fail'; it.err = e.message || 'حصل خطأ'; changed = true; }
   }
-  if (changed) { qSave(oq); if (sent) { flash = msg(sent === 1 ? 'طلبك اللي كان مستني الاتصال اتبعت ✓' : sent + ' طلبات كانت مستنية اتبعتت ✓', 'ok'); if (['orders', 'shop', 'cart', 'prod'].includes(view)) go(view, curArg, true); } }
+  if (changed) { if (sent) oq = oq.filter(x => x.status !== 'sent'); qSave(oq); if (sent) { flash = msg(sent === 1 ? 'طلبك اللي كان مستني الاتصال اتبعت ✓' : sent + ' طلبات كانت مستنية اتبعتت ✓', 'ok'); if (['orders', 'shop', 'cart', 'prod'].includes(view)) go(view, curArg, true); } }
   return sent;
 }
 function offBar() {
-  const off = !navigator.onLine; let b = document.getElementById('offbar');
-  if (!off) { if (b) b.remove(); return; }
+  const off = !navigator.onLine;
+  const stuck = !off && oq.some(x => x.status === 'wait' && (!me || x.uid !== me.id));
+  let b = document.getElementById('offbar');
+  if (!off && !stuck) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'offbar'; b.dir = 'rtl'; b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99998;background:#1b1f3a;color:#fff;font:700 13px/1.5 system-ui,-apple-system,sans-serif;text-align:center;padding:8px 14px;box-shadow:0 2px 10px rgba(0,0,0,.3)'; document.body.appendChild(b); }
-  b.textContent = '📴 انت أوفلاين — بتشوف آخر نسخة محفوظة. أي طلب بتأكده بيتحفظ على جهازك وبيتبعت أول ما النت يرجع.';
+  b.textContent = off ? '📴 انت أوفلاين — بتشوف آخر نسخة محفوظة. أي طلب بتأكده بيتحفظ على جهازك وبيتبعت أول ما النت يرجع.' : 'في طلب محفوظ على الجهاز ولسه ما اتبعتش — سجّل دخول بنفس الحساب اللي عملت بيه الطلب عشان يتبعت.';
 }
 window.addEventListener('online', () => { offBar(); qFlush(); });
 window.addEventListener('offline', () => { offBar(); });
@@ -602,8 +616,9 @@ async function ordersView(f) {
   if (!me) return goR('login');
   let orders = [], offNow = false;
   try { const r = await api('/api/orders'); orders = r.orders || []; } catch (e) { if (!isNetErr(e)) throw e; offNow = true; }
-  const qcard = qPending().map(it => { const its = (it.payload.items || []).map(i => { const p = products.find(x => x.id === i.id); return esc(p ? p.name : 'منتج') + ' × ' + i.qty; }).join('، ');
-    return `<div class="ord" style="border:1.5px solid #ff9a5a;background:rgba(255,154,90,.10)"><div class="h"><b>طلب مستني الاتصال</b><span class="st" style="background:#ff9a5a;color:#fff">مستني</span></div><div class="small" style="font-weight:800;color:#c2601a">الطلب ده محفوظ على جهازك ولسه ما اتبعتش للمتجر، وهيتابع أوتوماتيك أول ما النت يرجع.</div><div class="small">${new Date(it.at).toLocaleString('ar-EG')}</div><div style="margin:6px 0">${its}</div><div><b>${money(it.total || 0)} ${sym()}</b> <span class="small">(السعر وقت الطلب)</span></div>${it.status === 'fail' ? `<div class="small" style="color:var(--bad,#c33)">مشكلة: ${esc(it.err)}</div>` : ''}${navigator.onLine ? `<button class="btn ghost cxb" onclick="qFlush().then(()=>go('orders'))">جرّب الإرسال دلوقتي</button>` : ''}</div>`; }).join('');
+  const myQ = qPending().filter(it => it.uid && it.uid === me.id), orphQ = qPending().filter(it => !it.uid);
+  const qcard = myQ.map(it => { const its = (it.payload.items || []).map(i => { const p = products.find(x => x.id === i.id); return esc(p ? p.name : 'منتج') + ' × ' + i.qty; }).join('، ');
+    return `<div class="ord" style="border:1.5px solid #ff9a5a;background:rgba(255,154,90,.10)"><div class="h"><b>طلب مستني الاتصال</b><span class="st" style="background:#ff9a5a;color:#fff">مستني</span></div><div class="small" style="font-weight:800;color:#c2601a">الطلب ده محفوظ على جهازك ولسه ما اتبعتش للمتجر، وهيتابع أوتوماتيك أول ما النت يرجع.</div><div class="small">${new Date(it.at).toLocaleString('ar-EG')}</div><div style="margin:6px 0">${its}</div><div><b>${money(it.total || 0)} ${sym()}</b> <span class="small">(السعر وقت الطلب)</span></div>${it.status === 'fail' ? `<div class="small" style="color:var(--bad,#c33)">مشكلة: ${esc(it.err)}</div>` : ''}${navigator.onLine ? `<button class="btn ghost cxb" onclick="qFlush().then(()=>go('orders'))">جرّب الإرسال دلوقتي</button>` : ''}</div>`; }).join('') + orphQ.map(it => `<div class="ord" style="border:1.5px dashed #ff9a5a;background:rgba(255,154,90,.06)"><div class="h"><b>طلب محفوظ على الجهاز</b><span class="st" style="background:#ff9a5a;color:#fff">مستني</span></div><div class="small">${new Date(it.at).toLocaleString('ar-EG')}</div><div><b>${money(it.total || 0)} ${sym()}</b></div><div class="small" style="font-weight:800;color:#c2601a">الطلب ده اتحفظ قبل ما نعرف صاحبه. لو ده طلبك انت، اربطه بحسابك عشان يتبعت.</div><button class="btn ghost cxb" onclick="qClaim('${it.cid}')">الطلب ده بتاعي — اربطه وابعته</button></div>`).join('');
   $('#app').innerHTML = f + (me.role === 'customer' ? pushCard() : '') + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + qcard + (offNow ? '<p class="small" style="color:#c2601a;font-weight:800">مش قادرين نجيب طلباتك القديمة دلوقتي (مفيش نت).</p>' : '') + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
   <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${me.role === 'admin' && o.offlineAt ? '<div class="dsc">اتعمل أوفلاين ' + new Date(o.offlineAt).toLocaleString('ar-EG') + (o.seenTotal ? ' • إجمالي المنتجات وقتها: ' + money(o.seenTotal) + ' ' + (o.sym || 'ج.م') + ' (السعر اتغير)' : '') + '</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
