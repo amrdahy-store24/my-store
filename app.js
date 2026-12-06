@@ -31,7 +31,6 @@ const GSVG = '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"
 const GERR = { off: 'الدخول بجوجل مش متفعّل دلوقتي', denied: 'لغيت الدخول بجوجل', state: 'انتهت صلاحية المحاولة، جرّب تاني', google: 'جوجل مرجّعش بيانات الحساب، جرّب تاني', taken: 'حساب جوجل ده مربوط بحساب تاني عندنا', admin: 'الدخول بجوجل للحسابات العادية بس', passkey: 'حسابك فيه بصمة مفعّلة، سجّل دخول بالباسورد عشان نطلب البصمة', login: 'سجّل دخولك الأول' };
 const WM = (cls = '') => `<span class="wm ${cls}" dir="ltr">tekm<svg viewBox="0 0 150 90" aria-hidden="true"><circle cx="45" cy="45" r="30" fill="none" stroke="url(#tkg)" stroke-width="12"/><circle cx="105" cy="45" r="30" fill="none" stroke="url(#tkg)" stroke-width="12"/></svg></span>`;
 function nav() {
-  offBar();
   const b = (v, ic, t, x = '') => `<button class="${view === v ? 'on' : ''}" onclick="go('${v}')"><span class="ic">${ic}</span><span class="t">${t}</span>${x}</button>`;
   $('#nav').innerHTML = b('shop', ic('home'), 'الرئيسية') + b('cart', ic('cart'), 'السلة', cartCount() ? `<span class="badge">${cartCount()}</span>` : '') +
     (me ? (me.role === 'admin' ? b('admin', ic('gear'), 'لوحة التحكم') : b('orders', ic('box'), 'طلباتي')) : b('login', ic('user'), 'دخول')) +
@@ -71,49 +70,6 @@ async function loadData() {
   const sig = JSON.stringify([products, offer]); const ch = dataSig && sig !== dataSig; dataSig = sig; return ch;
 }
 function refreshBg() { dataAt = Date.now(); loadData().then(ch => { if (ch && ['shop', 'prod', 'cart'].includes(view) && !document.activeElement?.matches?.('input,textarea') && !document.getElementById('menu')) go(view, curArg, true); }).catch(() => {}); }
-/* ---------- offline: cached customer, cached shipping, queued orders ---------- */
-let offUser = false;
-const QK = 'o_q';
-const qLoad = () => { try { const q = JSON.parse(localStorage.getItem(QK) || '[]'); return Array.isArray(q) ? q : []; } catch { return []; } };
-const qSave = q => { try { localStorage.setItem(QK, JSON.stringify(q.slice(-20))); } catch {} };
-let oq = qLoad();
-/* one-time: queued orders saved before ownership existed get attached to this device's last signed-in customer, never silently to whoever signs in later */
-try {
-  const legacy = oq.filter(x => x.uid === undefined);
-  if (legacy.length) {
-    let c = null; try { c = JSON.parse(localStorage.getItem('u_me') || 'null'); } catch {}
-    const okc = c && c.role === 'customer' && c.id ? c : null;
-    legacy.forEach(x => { x.uid = okc ? okc.id : null; x.uname = okc ? (okc.username || '') : ''; });
-    qSave(oq);
-  }
-} catch {}
-const isNetErr = e => !e || e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch/i.test(String(e && e.message || ''));
-const qAdd = (payload, seenTotal) => { const it = { cid: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), uid: (me && me.id) || null, uname: (me && me.username) || '', payload, seenTotal, at: new Date().toISOString(), status: 'wait', err: '', total: seenTotal }; oq.push(it); qSave(oq); return it; };
-const qPending = () => oq.filter(x => x.status !== 'sent');
-async function qClaim(cid) { const it = oq.find(x => x.cid === cid && !x.uid); if (!it || !me || !me.id) return; it.uid = me.id; it.uname = me.username || ''; qSave(oq); const n = await qFlush(); if (!n) go('orders'); }
-async function qFlush() {
-  if (!navigator.onLine || !me || !me.id) return 0;
-  const mine = oq.filter(x => x.status === 'wait' && x.uid === me.id);
-  if (!mine.length) return 0;
-  let sent = 0, changed = false;
-  for (const it of mine) {
-    try { const r = await api('/api/orders', 'POST', { ...it.payload, clientId: it.cid, clientAt: it.at, seenTotal: it.seenTotal }); it.status = 'sent'; it.orderId = r.order && r.order.id; it.sentAt = new Date().toISOString(); changed = true; sent++; }
-    catch (e) { if (isNetErr(e)) break; it.status = 'fail'; it.err = e.message || 'حصل خطأ'; changed = true; }
-  }
-  if (changed) { if (sent) oq = oq.filter(x => x.status !== 'sent'); qSave(oq); if (sent) { flash = msg(sent === 1 ? 'طلبك اللي كان مستني الاتصال اتبعت ✓' : sent + ' طلبات كانت مستنية اتبعتت ✓', 'ok'); if (['orders', 'shop', 'cart', 'prod'].includes(view)) go(view, curArg, true); } }
-  return sent;
-}
-function offBar() {
-  const off = !navigator.onLine;
-  const stuck = !off && oq.some(x => x.status === 'wait' && (!me || x.uid !== me.id));
-  let b = document.getElementById('offbar');
-  if (!off && !stuck) { if (b) b.remove(); return; }
-  if (!b) { b = document.createElement('div'); b.id = 'offbar'; b.dir = 'rtl'; b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99998;background:#1b1f3a;color:#fff;font:700 13px/1.5 system-ui,-apple-system,sans-serif;text-align:center;padding:8px 14px;box-shadow:0 2px 10px rgba(0,0,0,.3)'; document.body.appendChild(b); }
-  b.textContent = off ? '📴 انت أوفلاين — بتشوف آخر نسخة محفوظة. أي طلب بتأكده بيتحفظ على جهازك وبيتبعت أول ما النت يرجع.' : 'في طلب محفوظ على الجهاز ولسه ما اتبعتش — سجّل دخول بنفس الحساب اللي عملت بيه الطلب عشان يتبعت.';
-}
-window.addEventListener('online', () => { offBar(); qFlush(); });
-window.addEventListener('offline', () => { offBar(); });
-
 let curArg;
 let exitArm = 0, histOn = false;
 function exitToast() { let t = document.getElementById('xt'); if (t) t.remove(); t = document.createElement('div'); t.id = 'xt'; t.textContent = 'دوس رجوع تاني للخروج'; t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1b1f3a;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px;z-index:99999;box-shadow:0 6px 20px rgba(0,0,0,.3)'; document.body.appendChild(t); setTimeout(() => t.remove(), 2300); }
@@ -458,7 +414,7 @@ function paintFlags() { const el = document.getElementById('flg'); if (!el) retu
 const regList = () => COUNTRY === 'EG' ? shipAreas().map(o => ({ n: o.n, fee: o.fee })) : ((SHIPC && SHIPC[COUNTRY] && SHIPC[COUNTRY].regions) || []);
 const uniNote = () => { if (COUNTRY === 'EG') return ''; const l = regList(); return l.length > 1 && l.every(o => +o.fee === +l[0].fee) ? `<p class="small" style="margin:6px 0;color:var(--ok)">سعر الشحن موحد لجميع المناطق في ${esc(cnm(COUNTRY))}: ${cm(l[0].fee)}</p>` : ''; };
 const areaSel = () => `<label>${COUNTRY === 'EG' ? 'المحافظة / المنطقة' : 'المنطقة'}</label><select id="area" onchange="shipPick(this.value)"><option value="">اختار...</option>${regList().map(o => `<option value="${esc(o.n)}"${o.n === shipSel() ? ' selected' : ''}>${esc(o.n)}${uniNote() ? '' : ' - ' + cm(o.fee)}</option>`).join('')}</select>${uniNote()}`;
-let SHIP = null; const shipLoad = () => api('/api/shipping').then(r => { SHIP = r.tiers; SHIPC = r.countries; FREE = r.freeShip; try { localStorage.setItem('shp', JSON.stringify({ t: SHIP, c: SHIPC, f: FREE })); } catch {} if (view === 'cart') go('cart'); }).catch(() => { try { const s = JSON.parse(localStorage.getItem('shp') || 'null'); if (s && s.t) { SHIP = s.t; SHIPC = s.c; FREE = s.f; if (view === 'cart') go('cart'); } } catch {} });
+let SHIP = null; const shipLoad = () => api('/api/shipping').then(r => { SHIP = r.tiers; SHIPC = r.countries; FREE = r.freeShip; if (view === 'cart') go('cart'); }).catch(() => {});
 const shipAreas = () => (SHIP || []).flatMap(t => t.areas.map(n => ({ n, fee: t.fee }))).sort((x, y) => x.n.localeCompare(y.n, 'ar'));
 const shipSel = () => { try { return localStorage.getItem('area') || ''; } catch { return ''; } };
 let CPN = null;
@@ -500,20 +456,12 @@ async function checkout() {
   if (r2 && !p2) return fErr('ph2', 'رقم التليفون التاني مش صحيح، اتركه فاضي لو مش عايز تضيفه');
   if (p2 && p2 === p1) return fErr('ph2', 'الرقم التاني نفس الرقم الأول، اكتب رقم مختلف أو سيبه فاضي');
   const btn = document.querySelector('.sum .btn.wide'); if (btn) { if (btn.disabled) return; btn.disabled = true; }
-  const payload = { items: cart, country: COUNTRY, area: ($('#area') || {}).value, name: nm, address: ad1, phone: p1, phone2: p2, coupon: CPN && CPN.country === COUNTRY ? CPN.code : '' };
-  try { await api('/api/orders', 'POST', payload); CPN = null;
+  try { await api('/api/orders', 'POST', { items: cart, country: COUNTRY, area: ($('#area') || {}).value, name: nm, address: ad1, phone: p1, phone2: p2, coupon: CPN && CPN.country === COUNTRY ? CPN.code : '' }); CPN = null;
     try { localStorage.setItem('o_nm', nm); localStorage.setItem('o_ad', ad1); localStorage.setItem('o_ph', p1); localStorage.setItem('o_ph2', p2); } catch {}
-    cart = []; saveCart(); flash = msg('تم تسجيل طلبك بنجاح ✓ هنتواصل معاك قريب', 'ok'); go('orders'); }
-  catch (e) {
-    if (isNetErr(e)) {
-      const seen = cart.reduce((s2, i) => { const p = products.find(x => x.id === i.id); return s2 + (p ? lineTot(p, i.qty) : 0); }, 0);
-      qAdd(payload, seen); CPN = null;
-      try { localStorage.setItem('o_nm', nm); localStorage.setItem('o_ad', ad1); localStorage.setItem('o_ph', p1); localStorage.setItem('o_ph2', p2); } catch {}
-      cart = []; saveCart();
-      flash = msg('مفيش نت دلوقتي — طلبك اتحفظ على جهازك، وهيتابع للمتجر أول ما النت يرجع', 'ok');
-      go('orders'); return;
-    }
-    $('#m').innerHTML = msg(e.message); if (btn) btn.disabled = false;
+    cart = []; saveCart(); flash = msg('تم تسجيل طلبك بنجاح ✓ هنتواصل معاك قريب', 'ok'); go('orders'); } catch (e) {
+    const net = !navigator.onLine || e instanceof TypeError || /failed to fetch|networkerror|load failed|fetch/i.test(String(e && e.message || ''));
+    $('#m').innerHTML = msg(net ? 'محتاج نت عشان نبعت الطلب. جرّب تاني أول ما النت يرجع.' : e.message);
+    if (btn) btn.disabled = false;
   }
 }
 async function loadCap() { const el = document.getElementById('cap'); if (!el) return; try { const c = await api('/api/captcha'); window.capTok = c.token; el.innerHTML = c.svg + '<button type="button" class="caprf" onclick="loadCap()" aria-label="تحديث">↻</button>'; const i = document.getElementById('cp'); if (i) i.value = ''; } catch (e) { el.textContent = 'تعذّر تحميل الكود، اضغط تحديث'; } }
@@ -533,7 +481,7 @@ const pkB = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, 
 const pkAvail = async () => { try { return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create); } catch { return false; } };
 let promoPk = false;
 async function afterLogin(user) {
-  me = user; offUser = false; try { if (me && me.role === 'customer') localStorage.setItem('u_me', JSON.stringify(me)); else localStorage.removeItem('u_me'); } catch (e) {} if (me.country && CNT[me.country]) { COUNTRY = me.country; try { localStorage.setItem('country', me.country); } catch {} } CH.hist = []; await loadData().catch(() => {}); flash = msg('أهلاً ' + me.username, 'ok'); const a = after; after = null; if (a && me.role !== 'admin') go(a.v, a.a); else go(me.role === 'admin' ? 'admin' : 'shop');
+  me = user; if (me.country && CNT[me.country]) { COUNTRY = me.country; try { localStorage.setItem('country', me.country); } catch {} } CH.hist = []; await loadData().catch(() => {}); flash = msg('أهلاً ' + me.username, 'ok'); const a = after; after = null; if (a && me.role !== 'admin') go(a.v, a.a); else go(me.role === 'admin' ? 'admin' : 'shop');
   if (me.role === 'customer') { if (promoPk) { promoPk = false; setTimeout(pkPromo, 600); } else setTimeout(showAnn, 900); }
 }
 async function pk2fa(pt) {
@@ -610,18 +558,14 @@ async function resetUser(id, name, phone) {
     const txt = encodeURIComponent('أهلاً ' + name + '، الباسورد المؤقت بتاعك للمتجر: ' + t + ' . ادخل بيه وغيّره من صفحة طلباتي.');
     $('#rs' + id).innerHTML = `<div class="msg ok">الباسورد المؤقت: <b dir="ltr">${t}</b>${ph ? ` <a href="https://wa.me/${ph}?text=${txt}" target="_blank" rel="noopener" style="font-weight:800">ابعته واتساب</a>` : ''}</div>`; } catch (e) { alert(e.message); }
 }
-async function logout() { try { await api('/api/logout', 'POST'); } catch (e) {} me = null; offUser = false; try { localStorage.removeItem('u_me'); } catch (e) {} go('shop'); }
+async function logout() { await api('/api/logout', 'POST'); me = null; go('shop'); }
 const stc = s => ({ 'جديد': '', 'تم الشحن': 's2', 'تم التسليم': 's3', 'ملغي': 's4' }[s] || '');
 async function ordersView(f) {
   if (!me) return goR('login');
-  let orders = [], offNow = false;
-  try { const r = await api('/api/orders'); orders = r.orders || []; } catch (e) { if (!isNetErr(e)) throw e; offNow = true; }
-  const myQ = qPending().filter(it => it.uid && it.uid === me.id), orphQ = qPending().filter(it => !it.uid);
-  const qcard = myQ.map(it => { const its = (it.payload.items || []).map(i => { const p = products.find(x => x.id === i.id); return esc(p ? p.name : 'منتج') + ' × ' + i.qty; }).join('، ');
-    return `<div class="ord" style="border:1.5px solid #ff9a5a;background:rgba(255,154,90,.10)"><div class="h"><b>طلب مستني الاتصال</b><span class="st" style="background:#ff9a5a;color:#fff">مستني</span></div><div class="small" style="font-weight:800;color:#c2601a">الطلب ده محفوظ على جهازك ولسه ما اتبعتش للمتجر، وهيتابع أوتوماتيك أول ما النت يرجع.</div><div class="small">${new Date(it.at).toLocaleString('ar-EG')}</div><div style="margin:6px 0">${its}</div><div><b>${money(it.total || 0)} ${sym()}</b> <span class="small">(السعر وقت الطلب)</span></div>${it.status === 'fail' ? `<div class="small" style="color:var(--bad,#c33)">مشكلة: ${esc(it.err)}</div>` : ''}${navigator.onLine ? `<button class="btn ghost cxb" onclick="qFlush().then(()=>go('orders'))">جرّب الإرسال دلوقتي</button>` : ''}</div>`; }).join('') + orphQ.map(it => `<div class="ord" style="border:1.5px dashed #ff9a5a;background:rgba(255,154,90,.06)"><div class="h"><b>طلب محفوظ على الجهاز</b><span class="st" style="background:#ff9a5a;color:#fff">مستني</span></div><div class="small">${new Date(it.at).toLocaleString('ar-EG')}</div><div><b>${money(it.total || 0)} ${sym()}</b></div><div class="small" style="font-weight:800;color:#c2601a">الطلب ده اتحفظ قبل ما نعرف صاحبه. لو ده طلبك انت، اربطه بحسابك عشان يتبعت.</div><button class="btn ghost cxb" onclick="qClaim('${it.cid}')">الطلب ده بتاعي — اربطه وابعته</button></div>`).join('');
-  $('#app').innerHTML = f + (me.role === 'customer' ? pushCard() : '') + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + qcard + (offNow ? '<p class="small" style="color:#c2601a;font-weight:800">مش قادرين نجيب طلباتك القديمة دلوقتي (مفيش نت).</p>' : '') + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
+  const { orders } = await api('/api/orders');
+  $('#app').innerHTML = f + (me.role === 'customer' ? pushCard() : '') + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
-  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${me.role === 'admin' && o.offlineAt ? '<div class="dsc">اتعمل أوفلاين ' + new Date(o.offlineAt).toLocaleString('ar-EG') + (o.seenTotal ? ' • إجمالي المنتجات وقتها: ' + money(o.seenTotal) + ' ' + (o.sym || 'ج.م') + ' (السعر اتغير)' : '') + '</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
+  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
 }
 
 const nrm = t => String(t || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
@@ -758,7 +702,7 @@ async function saveProd() {
     flash = msg(editing ? 'اتعدل ✓' : 'اتضاف ✓', 'ok'); editing = null; go('admin');
   } catch (e) { $('#m').innerHTML = msg(e.message); }
 }
-(async () => { const gq = new URLSearchParams(location.search), gm = gq.get('goog') || '', ge = gq.get('googerr') || ''; if (gm || ge) { try { history.replaceState(null, '', '/'); } catch (e) {} } if (gm === 'new' && gq.get('next') === 'cart') after = { v: 'cart' }; let cch = null; try { const c = JSON.parse(localStorage.getItem('cd') || 'null'); if (c && c.p && c.p.length && c.c === COUNTRY && Date.now() - c.t < 604800000) cch = c; } catch {} if (cch) { products = cch.p; offer = cch.o; dataAt = Date.now(); } const m = api('/api/me').then(r => { me = r.user; try { if (me && me.role === 'customer') localStorage.setItem('u_me', JSON.stringify(me)); else localStorage.removeItem('u_me'); if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => { try { const c = JSON.parse(localStorage.getItem('u_me') || 'null'); if (c && c.role === 'customer') { me = c; offUser = true; } } catch {} }); await Promise.all([m, cch ? Promise.resolve() : loadData(), cfgP]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = !gm && !ge && st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } if (gm === 'new') { v0 = 'gnew'; a0 = undefined; } else if (gm === 'linked') { v0 = 'settings'; a0 = undefined; } else if (gm === 'in') { v0 = gq.get('next') === 'cart' ? 'cart' : 'shop'; a0 = undefined; } else if (ge) { v0 = me ? 'shop' : 'login'; a0 = undefined; } { const pm = /^\/p\/(\d+)\/?$/.exec(location.pathname); if (pm) { const pid = +pm[1]; if (products.some(p => p.id === pid && vis(p))) { v0 = 'prod'; a0 = pid; try { history.replaceState({ v: 'prod', arg: pid }, '', '/p/' + pid); } catch {} } else { v0 = 'shop'; a0 = undefined; try { history.replaceState({ v: 'shop' }, '', '/'); } catch {} } } } if (gm === 'in' && me) flash = msg('أهلاً ' + me.username, 'ok'); else if (gm === 'linked') flash = msg('تم ربط حسابك بجوجل ✓', 'ok'); else if (ge) flash = msg(GERR[ge] || 'حصلت مشكلة في الدخول بجوجل، جرّب تاني'); await go(v0, a0, true); if (cch) loadData().then(ch => { if (ch && ['shop', 'prod', 'cart', 'favs'].includes(view) && !document.activeElement?.matches?.('input,textarea') && !document.querySelector(OVL)) liveRender(); }).catch(() => {}); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); setTimeout(() => { offBar(); qFlush(); }, 1200); })();
+(async () => { const gq = new URLSearchParams(location.search), gm = gq.get('goog') || '', ge = gq.get('googerr') || ''; if (gm || ge) { try { history.replaceState(null, '', '/'); } catch (e) {} } if (gm === 'new' && gq.get('next') === 'cart') after = { v: 'cart' }; let cch = null; try { const c = JSON.parse(localStorage.getItem('cd') || 'null'); if (c && c.p && c.p.length && c.c === COUNTRY && Date.now() - c.t < 604800000) cch = c; } catch {} if (cch) { products = cch.p; offer = cch.o; dataAt = Date.now(); } const m = api('/api/me').then(r => { me = r.user; try { if (me && me.country && !localStorage.getItem('country')) COUNTRY = me.country; } catch {} }).catch(() => {}); await Promise.all([m, cch ? Promise.resolve() : loadData(), cfgP]); const st = SS.get('tk_st') || {}; let v0 = 'shop', a0; const okv = !gm && !ge && st.v && ({ shop: 1, prod: 1, favs: 1, cart: 1, login: !me, register: !me, forgot: !me, orders: me && me.role !== 'admin', settings: !!me, admin: me && me.role === 'admin' })[st.v]; if (okv && (st.v !== 'prod' || products.some(p => p.id === st.a && vis(p)))) { v0 = st.v; a0 = st.a; if (typeof st.c === 'string') cat = st.c; if (st.e) editing = products.find(p => p.id === st.e) || null; } if (gm === 'new') { v0 = 'gnew'; a0 = undefined; } else if (gm === 'linked') { v0 = 'settings'; a0 = undefined; } else if (gm === 'in') { v0 = gq.get('next') === 'cart' ? 'cart' : 'shop'; a0 = undefined; } else if (ge) { v0 = me ? 'shop' : 'login'; a0 = undefined; } { const pm = /^\/p\/(\d+)\/?$/.exec(location.pathname); if (pm) { const pid = +pm[1]; if (products.some(p => p.id === pid && vis(p))) { v0 = 'prod'; a0 = pid; try { history.replaceState({ v: 'prod', arg: pid }, '', '/p/' + pid); } catch {} } else { v0 = 'shop'; a0 = undefined; try { history.replaceState({ v: 'shop' }, '', '/'); } catch {} } } } if (gm === 'in' && me) flash = msg('أهلاً ' + me.username, 'ok'); else if (gm === 'linked') flash = msg('تم ربط حسابك بجوجل ✓', 'ok'); else if (ge) flash = msg(GERR[ge] || 'حصلت مشكلة في الدخول بجوجل، جرّب تاني'); await go(v0, a0, true); if (cch) loadData().then(ch => { if (ch && ['shop', 'prod', 'cart', 'favs'].includes(view) && !document.activeElement?.matches?.('input,textarea') && !document.querySelector(OVL)) liveRender(); }).catch(() => {}); try { history.replaceState({ g: 1 }, ''); history.pushState({ v: v0, arg: a0 }, ''); histOn = true; } catch (e) {} if (v0 !== 'shop' || st.y) { const y = st.y || 0; [0, 300, 900].forEach(t => setTimeout(() => scrollTo(0, y), t)); } if (me && me.role === 'customer') setTimeout(showAnn, 1200); })();
 /* ===== Chat helper: rule-based auto replies + "talk to a person" on WhatsApp (no external services) ===== */
 const CH = { faq: null, open: false, log: [], last: '', hist: [], ai: false };
 const chL = (a, e) => LANG === 'en' ? e : a;
