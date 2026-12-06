@@ -663,6 +663,8 @@ async function api(req, res, url) {
   if (m === 'POST' && p === '/api/orders') {
     need(u);
     const b = await body(req); const items = []; const country = cc(b.country) || 'EG';
+    const cid = String(b.clientId || '').slice(0, 64);
+    if (cid) { const ex = db.orders.find(o => o.clientId === cid && o.userId === u.id); if (ex) return send(res, 200, { order: ex, dup: true }); }
     if (!Array.isArray(b.items) || !b.items.length) throw new Err(400, 'السلة فاضية');
     const tq = {}; for (const it of b.items) { const q0 = parseInt(it.qty, 10); if (q0 > 0) tq[it.id] = (tq[it.id] || 0) + q0; }
     for (const it of b.items) {
@@ -689,6 +691,9 @@ async function api(req, res, url) {
     const fsc = freeShipCfg(country), freeShip = fsc.on && sub0 - (cpn ? cpn.discount : 0) >= fsc.min; if (freeShip) sh = { ...sh, fee: 0 };
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
     const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, ...(freeShip ? { freeShip: true } : {}), ...(cpn ? { coupon: cpn } : {}), total: Math.round((sub0 - (cpn ? cpn.discount : 0) + sh.fee) * 100) / 100, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
+    if (cid) order.clientId = cid;
+    if (b.clientAt) order.offlineAt = String(b.clientAt).slice(0, 40);
+    { const seen = Number(b.seenTotal || 0); if (seen > 0 && Math.abs(seen - sub0) > 0.5) order.seenTotal = seen; }
     db.orders.push(order); save(db);
     pushList((pushState().subs || []).slice(), { title: 'طلب جديد #' + order.id, body: order.name + ' • ' + order.total + ' ' + (order.sym || 'ج.م'), url: '/' }).catch(() => {}); return send(res, 201, { order });
   }
