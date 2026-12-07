@@ -221,7 +221,7 @@ function aiAllow(ip) {
 }
 function aiSystem(country) {
   country = cc(country) || 'EG'; const C = COUNTRIES[country];
-  const prods = db.products.filter(p => pPrice(p, country) != null).slice(0, 60).map(p => `- ${p.name} | ${pPrice(p, country) + ' ' + C.sym} | ${p.stock > 0 ? "متاح (" + p.stock + ")" : "نفذت الكمية"} | ${p.category || ''} | ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 140)}`).join('\n') || '(لا توجد منتجات حالياً)';
+  const prods = db.products.filter(p => !p.hidden && pPrice(p, country) != null).slice(0, 60).map(p => `- ${p.name} | ${pPrice(p, country) + ' ' + C.sym} | ${p.stock > 0 ? "متاح (" + p.stock + ")" : "نفذت الكمية"} | ${p.category || ''} | ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 140)}`).join('\n') || '(لا توجد منتجات حالياً)';
   const o = getOffer(), faq = chatFaq().map(f => `س: ${f.q}\nج: ${f.a}`).join('\n');
   return `أنت مساعد دعم العملاء لمتجر "تِكمو" (Tekmoo) الإلكتروني في مصر. اتكلم بنفس لغة العميل (عربي مصري بسيط أو إنجليزي) وكن مختصر ومهذب (٣ جمل بحد أقصى).
 قواعد صارمة:
@@ -285,7 +285,7 @@ function cleanProduct(b) {
   if (deal.qty && (deal.qty < 2 || deal.qty > 1000)) throw new Err(400, 'عدد القطع في العرض لازم يكون من 2 لـ 1000');
   if (deal.on && (!deal.qty || (deal.price == null && !Object.keys(deal.prices).length))) throw new Err(400, 'اكتب عدد القطع وسعر القطعة في عرض الكمية أو اقفل المفتاح');
   const vr = cleanVariants(b);
-  return { name: name.slice(0, 100), colors: vr.colors, sizes: vr.sizes, price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  return { name: name.slice(0, 100), hidden: !!b.hidden, colors: vr.colors, sizes: vr.sizes, price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
@@ -620,7 +620,7 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: pub(u) });
   if (m === 'GET' && p === '/api/products') {
     const qs = new URL(req.url, 'http://x').searchParams, cty = cc(qs.get('c')) || 'EG', allp = qs.get('all') === '1' && u && u.role === 'admin';
-    const out = JSON.stringify({ products: db.products.filter(x => allp || pPrice(x, cty) != null).map(pubProd) }), tag = '"' + crypto.createHash('md5').update(out).digest('hex').slice(0, 16) + '"';
+    const out = JSON.stringify({ products: db.products.filter(x => allp || (!x.hidden && pPrice(x, cty) != null)).map(pubProd) }), tag = '"' + crypto.createHash('md5').update(out).digest('hex').slice(0, 16) + '"';
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ETag: tag, 'Cache-Control': 'no-cache' }); return res.end(out);
   }
@@ -845,11 +845,11 @@ function start() { http.createServer(async (req, res) => {
     if (url.pathname === '/robots.txt' || url.pathname === '/sitemap.xml') {
       const base = process.env.PUBLIC_URL || ('https://' + (req.headers.host || 'tekmoo.onrender.com'));
       res.writeHead(200, { 'Content-Type': url.pathname === '/robots.txt' ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
-      return res.end(url.pathname === '/robots.txt' ? `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>${db.products.filter(x => Object.keys(COUNTRIES).some(c => pPrice(x, c) != null)).map(x => `<url><loc>${base}/p/${x.id}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`);
+      return res.end(url.pathname === '/robots.txt' ? `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n` : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>${db.products.filter(x => !x.hidden && Object.keys(COUNTRIES).some(c => pPrice(x, c) != null)).map(x => `<url><loc>${base}/p/${x.id}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`);
     }
     const pm = /^\/p\/(\d+)\/?$/.exec(url.pathname);
     if (pm && (req.method === 'GET' || req.method === 'HEAD')) {
-      const base = process.env.PUBLIC_URL || ('https://' + (req.headers.host || 'tekmoo.onrender.com')), p0 = db.products.find(x => x.id === Number(pm[1])), cs = Object.keys(COUNTRIES);
+      const base = process.env.PUBLIC_URL || ('https://' + (req.headers.host || 'tekmoo.onrender.com')), p0 = db.products.find(x => x.id === Number(pm[1]) && !x.hidden), cs = Object.keys(COUNTRIES);
       const cx = p0 ? (cs.find(c => pPrice(p0, c) != null) || null) : null; let html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
       const ea = t => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), setM = (re, v) => { html = html.replace(re, v); };
       html = html.replace('<head>', '<head><base href="/">');
