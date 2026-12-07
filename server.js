@@ -284,8 +284,8 @@ function cleanProduct(b) {
     deal.price = chk(db0.price, 'EG'); for (const c of Object.keys(COUNTRIES)) { if (c === 'EG') continue; const v = chk((db0.prices || {})[c], c); if (v != null) deal.prices[c] = v; } }
   if (deal.qty && (deal.qty < 2 || deal.qty > 1000)) throw new Err(400, 'عدد القطع في العرض لازم يكون من 2 لـ 1000');
   if (deal.on && (!deal.qty || (deal.price == null && !Object.keys(deal.prices).length))) throw new Err(400, 'اكتب عدد القطع وسعر القطعة في عرض الكمية أو اقفل المفتاح');
-  const vr = cleanVariants(b);
-  return { name: name.slice(0, 100), hidden: !!b.hidden, colors: vr.colors, sizes: vr.sizes, price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
+  const vr = cleanVariants(b), src = b.src === 's' ? 's' : b.src === 't' ? 't' : null;
+  return { src, name: name.slice(0, 100), hidden: !!b.hidden, colors: vr.colors, sizes: vr.sizes, price: egBlank ? null : Math.round(price * 100) / 100, prices, offer, deal, stock, description: String(b.description || '').slice(0, 1000), image, images, cat: catId, category: catId ? CATN[catId].name : String(b.category || '').trim().slice(0, 40) };
 }
 
 
@@ -649,12 +649,12 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
   }
   if (m === 'POST' && p === '/api/products') {
-    need(u, 'admin'); const prod = resolveImgs({ id: db.nextId++, ...cleanProduct(await body(req)) }, null); db.products.push(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
+    need(u, 'admin'); const cpN = cleanProduct(await body(req)); if (!cpN.src) cpN.src = 't'; const prod = resolveImgs({ id: db.nextId++, ...cpN }, null); db.products.push(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
   }
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const i = db.products.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'المنتج مش موجود');
-    const old = db.products[i]; db.products[i] = resolveImgs({ id: old.id, ...cleanProduct(await body(req)) }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } save(db); return send(res, 200, { product: pubProd(db.products[i]) });
+    const old = db.products[i], cpU = cleanProduct(await body(req)); if (!cpU.src) cpU.src = old.src || 't'; db.products[i] = resolveImgs({ id: old.id, ...cpU }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } save(db); return send(res, 200, { product: pubProd(db.products[i]) });
   }
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const n = db.products.length; db.products = db.products.filter(x => x.id != mt[1]);
