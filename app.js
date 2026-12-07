@@ -138,7 +138,8 @@ async function liveTick() {
 setInterval(nwCheck, 6000); setInterval(liveTick, 5000); setTimeout(liveTick, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
 
 // ---- auto-rotate through all product images (cards + product page) ----
-function cardSlides(p) { const im = p.images || []; if (im.length < 2) return ''; return im.map((u, i) => `<i class="cs${i ? '' : ' on'}" data-u="${esc(u)}"></i>`).join('') + (im.length <= 8 ? `<span class="cd">${im.map((u, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</span>` : `<span class="cd cn" dir="ltr">1/${im.length}</span>`); }
+// grid cards hold their cover: no slideshow, no dots (the product page keeps the full gallery)
+function cardSlides(p) { return ''; }
 let cardT = null, cardIO = null, glT = null, glPause = 0;
 const reduceMo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function cardAdv(el) {
@@ -149,10 +150,7 @@ function cardAdv(el) {
 }
 function cardsStart() {
   clearInterval(cardT); if (cardIO) { cardIO.disconnect(); cardIO = null; }
-  const els = [...document.querySelectorAll('.card .img[data-n]')]; if (!els.length || reduceMo()) return;
-  cardIO = new IntersectionObserver(es => es.forEach(e => { e.target._v = e.isIntersecting; }), { threshold: .3 });
-  els.forEach((el, i) => { el._i = 0; el._t = Date.now() + (i % 4) * 700; cardIO.observe(el); });
-  cardT = setInterval(() => { if (document.hidden) return; const l = document.querySelectorAll('.card .img[data-n]'); if (!l.length) { clearInterval(cardT); return; } const n = Date.now(); l.forEach(el => { if (!el._v || n - el._t < 3200) return; cardAdv(el); el._t = n; }); }, 600);
+  // the grid holds the card still; rotation was drifting cards onto supplier photos
 }
 function glStart() {
   clearInterval(glT); const t = $('#gltr'); if (!t || t.children.length < 2 || reduceMo()) return;
@@ -194,7 +192,9 @@ function chipHtml() {
     (kids.length ? `<div class="chips sub"><button class="chip2${cat === top ? ' on' : ''}" data-c="${top}" onclick="setCat(this.dataset.c)">كل ${esc(tn.name)}</button>${kids.map(k => `<button class="chip2${cat === k.id ? ' on' : ''}" data-c="${k.id}" onclick="setCat(this.dataset.c)">${esc(k.name)}</button>`).join('')}</div>` : '');
 }
 function filt() { const q = ($('#q') ? $('#q').value : '').trim().toLowerCase(); const ids = cat ? catIds(cat) : null; const mn = parseFloat(ad(($('#pmin') || {}).value || '')), mx = parseFloat(ad(($('#pmax') || {}).value || ''));
-  document.querySelectorAll('#app > .grid .card').forEach(c => { const pr = +c.dataset.p; c.style.display = c.dataset.s.includes(q) && (!ids || ids.has(c.dataset.c)) && !(mn >= 0 && pr < mn) && !(mx >= 0 && pr > mx) ? '' : 'none'; }); sortGrid(); }
+  let shown = 0;
+  document.querySelectorAll('#app > .grid .card').forEach(c => { const pr = +c.dataset.p; const ok = c.dataset.s.includes(q) && (!ids || ids.has(c.dataset.c)) && !(mn >= 0 && pr < mn) && !(mx >= 0 && pr > mx); c.style.display = ok ? '' : 'none'; if (ok) shown++; }); sortGrid();
+  const hc = document.querySelector('#prods h3 span'); if (hc) hc.textContent = shown + ' منتج'; }
 function sortGrid() { const g = document.querySelector('#app > .grid'), v = ($('#srt') || {}).value || ''; if (!g) return; const cs = [...g.children]; const k = c => v === 'lo' ? +c.dataset.p : v === 'hi' ? -c.dataset.p : v === 'off' ? -c.dataset.o : -c.dataset.id; cs.sort((a, b) => k(a) - k(b) || b.dataset.id - a.dataset.id).forEach(c => g.appendChild(c)); }
 function setCat(c) { const nc = c || ''; if (histOn && view === 'shop' && nc !== cat) { try { history.replaceState({ ...(history.state || { v: 'shop' }), c: cat, y: Math.round(scrollY) }, ''); history.pushState({ v: 'shop', c: nc }, '', '/'); } catch {} } cat = nc; const el = $('#chips'); if (el) el.innerHTML = chipHtml(); filt(); }
 const vis = p => cPrice(p) != null, pv = () => (view === 'admin' ? products : products.filter(vis));
