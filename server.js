@@ -37,6 +37,45 @@ function load(stored) {
 }
 const hitRate = new Map(); setInterval(() => { const n = Date.now(); for (const [k, v] of hitRate) if (!v.some(t => n - t < 3600000)) hitRate.delete(k); }, 3600000).unref();
 const cairoDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+// ---- image shrinking: keep stored photos small so the JSON blob stays light ----
+let _sharp = null; function sharpLib() { if (!_sharp) _sharp = require('sharp'); return _sharp; }
+const IMG_MAX = 900, IMG_Q = 78, THUMB_MAX = 400;
+async function shrinkDataUrl(u, maxPx, q) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(String(u || ''));
+  if (!m) return u;
+  const max = maxPx || IMG_MAX, qual = q || IMG_Q;
+  const buf = Buffer.from(m[2], 'base64');
+  let meta; try { meta = await sharpLib()(buf).metadata(); } catch (e) { return u; }
+  const long = Math.max(meta.width || 0, meta.height || 0);
+  const isJpeg = /^jpe?g$/i.test(meta.format || '');
+  if (isJpeg && long <= max && buf.length <= 90000) return u;
+  try {
+    const out = await sharpLib()(buf).rotate().resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: qual, mozjpeg: true, progressive: true }).toBuffer();
+    if (out.length >= buf.length) return u;
+    return 'data:image/jpeg;base64,' + out.toString('base64');
+  } catch (e) { return u; }
+}
+async function shrinkImagesIn(b) {
+  if (!b || typeof b !== 'object') return b;
+  let arr = Array.isArray(b.images) ? b.images.slice() : (b.image ? [String(b.image)] : []);
+  if (!arr.length) return b;
+  const out = []; for (const im of arr) out.push(await shrinkDataUrl(im));
+  b.images = out; b.image = out[0] || '';
+  return b;
+}
+async function persistImages(prod) {
+  if (!pool) return prod;
+  const g = galleryOf(prod), out = [];
+  for (let i = 0; i < g.length; i++) {
+    const mm = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(g[i] || '');
+    if (!mm) { out.push(g[i]); continue; }
+    const buf = Buffer.from(mm[2], 'base64'), v = crypto.createHash('md5').update(buf).digest('hex').slice(0, 10);
+    await pool.query('INSERT INTO img(pid,idx,mime,v,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(pid,idx) DO UPDATE SET mime=$3,v=$4,data=$5', [prod.id, i, mm[1], v, buf]);
+    out.push('/img/' + prod.id + '/' + i + '?v=' + v);
+  }
+  prod.images = out; prod.image = out[0] || '';
+  return prod;
+}
 let pool = null, chain = Promise.resolve();
 let REV = Date.now();
 function save(db) {
@@ -91,7 +130,7 @@ const thumbV = new Map();
 function pubProd(p) {
   const g = galleryOf(p), imgs = g.map((src, i) => imgUrl(p, i, src));
   const { thumb, thumbFor, ...rest } = p; const o = { ...rest, images: imgs, image: imgs[0] || '', rating: ratingOf(p.id) };
-  if (thumb && thumbFor === thumbKey(p) && (g[0] || '').startsWith('data:')) { let v = thumbV.get(p.id); if (!v || v.t !== thumb.length) { v = { t: thumb.length, h: crypto.createHash('md5').update(thumb).digest('hex').slice(0, 8) }; thumbV.set(p.id, v); } o.thumb = '/img/' + p.id + '/t?v=' + v.h; }
+  if (thumb && thumbFor === thumbKey(p) && (g[0] || '') !== '') { let v = thumbV.get(p.id); if (!v || v.t !== thumb.length) { v = { t: thumb.length, h: crypto.createHash('md5').update(thumb).digest('hex').slice(0, 8) }; thumbV.set(p.id, v); } o.thumb = '/img/' + p.id + '/t?v=' + v.h; }
   return o;
 }
 function send(res, code, obj, headers = {}) {
@@ -644,17 +683,68 @@ async function api(req, res, url) {
   }
   let im = /^\/img\/(\d+)(?:\/(\d+))?$/.exec(p);
   if (im && m === 'GET') {
-    const pr = db.products.find(x => x.id == im[1]), mm = pr && /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(galleryOf(pr)[+(im[2] || 0)] || '');
-    if (!mm) throw new Err(404, 'غير موجود');
-    res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
+    const pr = db.products.find(x => x.id == im[1]); if (!pr) throw new Err(404, 'غير موجود');
+    const ii = +(im[2] || 0), ent = galleryOf(pr)[ii] || '';
+    const mm = /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(ent);
+    if (mm) { res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64')); }
+    if (pool && /^\/img\//.test(ent)) { const r0 = await pool.query('SELECT mime, data FROM img WHERE pid=$1 AND idx=$2', [pr.id, ii]); if (r0.rows[0]) { res.writeHead(200, { 'Content-Type': r0.rows[0].mime, 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(r0.rows[0].data); } }
+    throw new Err(404, 'غير موجود');
+  }
+  if (m === 'POST' && p === '/api/admin/shrink-images') {
+    need(u, 'admin');
+    const b = await body(req), limit = Math.min(60, Math.max(1, parseInt(b.limit, 10) || 10)), doThumbs = b.thumbs !== false;
+    const sizeOf = () => JSON.stringify(db).length;
+    const before = sizeOf();
+    let processed = 0, savedBytes = 0, thumbsDone = 0;
+    for (const pr of db.products) {
+      if (processed >= limit) break;
+      const g = galleryOf(pr);
+      const has = g.some(x => /^data:image\//.test(x));
+      const th = doThumbs && pr.thumb && /^data:image\//.test(pr.thumb) && !pr.thumbShrunk;
+      if (!has && !th) { if (!has) pr.imgShrunk = 1; continue; }
+      const out = []; for (const im of g) { const n = await shrinkDataUrl(im); savedBytes += Math.max(0, im.length - n.length); out.push(n); }
+      pr.images = out; pr.image = out[0] || '';
+      if (th) { const nt = await shrinkDataUrl(pr.thumb, THUMB_MAX, 76); if (nt !== pr.thumb) { savedBytes += Math.max(0, pr.thumb.length - nt.length); pr.thumb = nt; pr.thumbFor = thumbKey(pr); } pr.thumbShrunk = 1; thumbsDone++; }
+      pr.imgShrunk = 1; processed++;
+    }
+    if (processed || thumbsDone) save(db);
+    const after = sizeOf();
+    const remaining = db.products.filter(pr => !pr.imgShrunk || (doThumbs && pr.thumb && /^data:image\//.test(pr.thumb) && !pr.thumbShrunk)).length;
+    return send(res, 200, { processed, thumbsDone, remaining, mbBefore: +(before / 1048576).toFixed(2), mbAfter: +(after / 1048576).toFixed(2), savedMB: +((before - after) / 1048576).toFixed(2) });
+  }
+  if (m === 'POST' && p === '/api/admin/split-images') {
+    need(u, 'admin');
+    if (!pool) throw new Err(400, 'الصور محتاجة قاعدة بيانات');
+    const b = await body(req), limit = Math.min(40, Math.max(1, parseInt(b.limit, 10) || 8));
+    const before = JSON.stringify(db).length;
+    let done = 0, photos = 0, thumbs = 0;
+    for (const pr of db.products) {
+      if (done >= limit) break;
+      if (pr.imgSplit) continue;
+      const g = galleryOf(pr), out = [];
+      for (let i = 0; i < g.length; i++) {
+        const mm = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(g[i] || '');
+        if (!mm) { out.push(g[i]); continue; }
+        const buf = Buffer.from(mm[2], 'base64'), v = crypto.createHash('md5').update(buf).digest('hex').slice(0, 10);
+        await pool.query('INSERT INTO img(pid,idx,mime,v,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT(pid,idx) DO UPDATE SET mime=$3,v=$4,data=$5', [pr.id, i, mm[1], v, buf]);
+        out.push('/img/' + pr.id + '/' + i + '?v=' + v); photos++;
+      }
+      pr.images = out; pr.image = out[0] || '';
+      if (pr.thumb && /^data:image\//.test(pr.thumb)) { const nt = await shrinkDataUrl(pr.thumb, THUMB_MAX, 76); if (nt !== pr.thumb) pr.thumb = nt; pr.thumbFor = thumbKey(pr); thumbs++; }
+      pr.imgSplit = 1; done++;
+    }
+    if (done) save(db);
+    const after = JSON.stringify(db).length;
+    const remaining = db.products.filter(pr => !pr.imgSplit).length;
+    return send(res, 200, { done, photos, thumbs, remaining, mbBefore: +(before / 1048576).toFixed(2), mbAfter: +(after / 1048576).toFixed(2) });
   }
   if (m === 'POST' && p === '/api/products') {
-    need(u, 'admin'); const cpN = cleanProduct(await body(req)); if (!cpN.src) cpN.src = 't'; const prod = resolveImgs({ id: db.nextId++, ...cpN }, null); db.products.push(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
+    need(u, 'admin'); const cpN = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpN.src) cpN.src = 't'; const prod = resolveImgs({ id: db.nextId++, ...cpN }, null); db.products.push(prod); await persistImages(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
   }
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const i = db.products.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'المنتج مش موجود');
-    const old = db.products[i], cpU = cleanProduct(await body(req)); if (!cpU.src) cpU.src = old.src || 't'; db.products[i] = resolveImgs({ id: old.id, ...cpU }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } save(db); return send(res, 200, { product: pubProd(db.products[i]) });
+    const old = db.products[i], cpU = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpU.src) cpU.src = old.src || 't'; db.products[i] = resolveImgs({ id: old.id, ...cpU }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } await persistImages(db.products[i]); save(db); return send(res, 200, { product: pubProd(db.products[i]) });
   }
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const n = db.products.length; db.products = db.products.filter(x => x.id != mt[1]);
@@ -911,6 +1001,7 @@ function start() { http.createServer(async (req, res) => {
     const { Pool } = require('pg');
     pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 3 });
     await pool.query('CREATE TABLE IF NOT EXISTS store(id int primary key, data jsonb not null)');
+    await pool.query('CREATE TABLE IF NOT EXISTS img(pid int not null, idx int not null, mime text not null, v text not null, data bytea not null, primary key(pid,idx))');
     const r = await pool.query('SELECT data FROM store WHERE id=1'); stored = r.rows[0] && r.rows[0].data;
   }
   db = load(stored); db.complaints = db.complaints || []; db.sessions = db.sessions || {}; if (!db.sessResetV40) { db.sessions = {}; db.sessionAt = {}; db.sessResetV40 = true; console.log('one-time: all sessions reset'); saveSoon(); } syncAdminPass(); db.users.forEach(x => { if (x.role === 'customer') x.status = 'active'; }); db.products.forEach(x => { const id = catResolve(x.cat) || catResolve(x.category); if (id) { x.cat = id; x.category = CATN[id].name; } else { x.cat = ''; if (x.category === undefined) x.category = ''; } }); sweepSessions(); save(db); setInterval(sweepSessions, 3600000).unref(); start();

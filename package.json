@@ -1,1 +1,14 @@
-{"name":"my-store","version":"1.0.0","scripts":{"start":"node server.js"},"dependencies":{"pg":"^8.11.0"},"engines":{"node":">=18"}}
+{
+  "name": "my-store",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "pg": "^8.11.0",
+    "sharp": "^0.34.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
