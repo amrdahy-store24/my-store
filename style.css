@@ -513,4 +513,4 @@ html[data-theme=dark] .cmpat{background:#1b1a3a;color:#c7c2ff}
 .srcmk{display:inline-flex;align-items:center;justify-content:center;border-radius:6px;font:700 10px/1 ui-sans-serif,system-ui,-apple-system,sans-serif;text-transform:lowercase;letter-spacing:0;vertical-align:middle;user-select:none}
 .src-t{background:#eef1f7;color:#7c8698;border:1px solid #dde3ee}
 .src-s{background:#e9f6ef;color:#3f9a72;border:1px solid #d0ead9}
-.srcmk.onadm{width:15px;height:15px;font-size:9.5px;margin-inline-start:6px}
+.srcmk.onadm{width:16px;height:16px;font-size:10px;margin-inline-start:8px;border-radius:5px;font-weight:800;background:#e8edf6;color:#4d5870;border:1px solid #ccd6e5;flex-shrink:0}
