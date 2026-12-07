@@ -56,6 +56,7 @@ function renderMenu() {
   <div class="ms"><h4>الأقسام</h4>${cl.length ? `<div class="mch"><button onclick="menuCat('')">الكل</button>${cl.map(c => `<button onclick="menuCat(this.dataset.c)" data-c="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : '<p class="mhint">مفيش أقسام لسه</p>'}</div>
   ${installCard('menu')}<div class="ms"><h4>الدعم الفني</h4>${wa ? link('spark', 'محتاج مساعدة؟ كلّمنا واتساب', `https://wa.me/${wa}?text=${encodeURIComponent('محتاج مساعدة في المتجر')}`) : ''}</div>
   <div class="ms"><h4>تواصل معنا</h4>${wa ? link('user', 'واتساب', `https://wa.me/${wa}`, '+' + wa) + link('truck', 'اتصال', `tel:+${wa}`, '+' + wa) : ''}</div>
+  <div class="ms"><h4>عندك مشكلة؟</h4>${row('spark', 'ابعتلنا شكوى', 'openComplaint()', 'هنرجعلك على نفس الرقم')}</div>
   <div class="ms"><h4>الإعدادات</h4><div class="mset"><span>اللغة</span><div class="seg"><button class="${LANG === 'ar' ? 'on' : ''}" onclick="setLang('ar')">العربية</button><button class="${LANG === 'en' ? 'on' : ''}" onclick="setLang('en')">English</button></div></div>
   <div class="mset"><span>الدولة</span><select class="csel" onchange="setCountry(this.value)">${cOpts(COUNTRY)}</select></div>
   <div class="mset"><span>المظهر</span><div class="seg"><button class="${dark ? '' : 'on'}" onclick="setTheme(false)">فاتح</button><button class="${dark ? 'on' : ''}" onclick="setTheme(true)">داكن</button></div></div></div></aside>`;
@@ -389,6 +390,7 @@ function prodView(f, id) {
   <div class="pdb">${p.cat ? `<button class="catpill" onclick="menuCat('${esc(p.cat)}')">${esc(catPath(p.cat))}</button>` : ''}<h1>${esc(p.name)}</h1><div id="pvw" data-id="${p.id}"></div><div class="pdp">${cPrice(p) == null ? '<small>غير متاح في ' + cnm(COUNTRY) + ' حاليًا</small>' : priceHtml(p) + (cHasOff(p) ? `<span class="pdoff">-${cPct(p)}%</span>` : '')}</div>${st}${variantBox(p)}${dealBox(p)}<div style="margin:10px 0">${heartBtn(p.id, 'pdh')}</div>
   ${desc.length ? `<h4>الوصف</h4><p class="pdd">${desc.map(esc).join('<br>')}</p>` : ''}
   ${specs.length ? `<h4>المواصفات</h4><table class="spec">${specs.map(r => `<tr><th>${esc(r[0].trim())}</th><td>${esc(r.slice(1).join(':').trim())}</td></tr>`).join('')}</table>` : ''}
+  ${cmpProdLine(p)}
   <div class="cod" style="margin:14px 0">${ic('cash', 18)} الدفع عند الاستلام</div>
   <button class="btn wide" ${p.stock < 1 || cPrice(p) == null ? 'disabled' : ''} onclick="addCart(${p.id}, true)">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button>
   <button class="btn wide ghost" style="margin-top:8px" onclick="go('cart')">عرض السلة</button>${waBtn(p)}${shareHtml(p)}<div id="rvs" class="rvsb"></div></div></div>${relHtml(p)}`;
@@ -572,7 +574,7 @@ async function ordersView(f) {
   const { orders } = await api('/api/orders');
   $('#app').innerHTML = f + (me.role === 'customer' ? pushCard() : '') + `<div class="panel"><h2>${me.role === 'admin' ? 'كل الطلبات' : 'طلباتي'}</h2>` + (orders.length ? orders.map(o => `<div class="ord"><div class="h"><b>طلب #${o.id}</b><span class="st ${stc(o.status)}">${esc(o.status)}</span></div>${trk(o)}
   <div class="small">${esc(o.username)} • ${new Date(o.date).toLocaleString('ar-EG')}</div>
-  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + `</div>`;
+  <div style="margin:6px 0">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div><div><b>${money(o.total)} ${o.sym || 'ج.م'}</b>${o.shipping ? ` <span class="small">(شحن ${money(o.shipping)})</span>` : ''} <span class="small">• ${esc(o.address)} • ${esc(o.phone)}</span></div>${o.coupon ? `<div class="dsc">كود ${esc(o.coupon.code)}: وفّرت ${money(o.coupon.discount)} ${o.sym || 'ج.م'}</div>` : ''}${o.freeShip ? '<div class="dsc">الشحن مجاني</div>' : ''}${o.discountPct ? `<div class="dsc">اتطبّق خصم ${o.discountPct}% على طلبك (وفّرت ${money(o.discount || 0)} ${o.sym || 'ج.م'})</div>` : ''}${me.role === 'customer' && o.status === 'جديد' ? `<button class="btn ghost cxb" onclick="cxAsk(${o.id})">إلغاء الطلب</button>` : ''}${o.status === 'ملغي' && o.cancelledBy === 'customer' ? '<div class="small" style="margin-top:6px">اتلغى بناءً على طلبك</div>' : ''}${me.role === 'customer' ? ordWa(o) + (o.status === 'جديد' ? ordConf(o) : '') : ''}</div>`).join('') : `<div class="empty"><div class="e">${ic('box', 56)}</div>مفيش طلبات لحد دلوقتي.</div>`) + cmpBox(orders) + `</div>`;
 }
 
 const nrm = t => String(t || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
@@ -594,7 +596,7 @@ function prodFilt() {
 let editing = null, catSel = '';
 async function adminView(f, tab) {
   if (!me || me.role !== 'admin') return goR('login');
-  const { orders } = await api('/api/orders'); window.ORD = orders; const { users } = await api('/api/users'); const e = editing || {}; ADM = { c: (e.colors || []).map(c => ({ ...c })), s: (e.sizes || []).slice(), g: {} }; { const sj = ADM.s.some(x => ['28', '29', '30', '31', '32', '33', '34'].includes(x)); for (const x of ['36', '38', '40', '42', '44']) ADM.g[x] = sj ? 'j' : 'h'; for (const x of ADM.s) if (!ADM.g[x]) ADM.g[x] = 'h'; } catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
+  const { orders } = await api('/api/orders'); window.ORD = orders; const { users } = await api('/api/users'); const cmpRes = await api('/api/complaints').catch(() => ({ complaints: [], unread: 0 })); window.CMP = cmpRes.complaints || []; window.CMPU = cmpRes.unread || 0; const e = editing || {}; ADM = { c: (e.colors || []).map(c => ({ ...c })), s: (e.sizes || []).slice(), g: {} }; { const sj = ADM.s.some(x => ['28', '29', '30', '31', '32', '33', '34'].includes(x)); for (const x of ['36', '38', '40', '42', '44']) ADM.g[x] = sj ? 'j' : 'h'; for (const x of ADM.s) if (!ADM.g[x]) ADM.g[x] = 'h'; } catSel = editing ? (editing.cat || '') : ''; osl = ((offer && offer.slides) || String((offer && offer.text) || '').split('\n').map(x => x.trim()).filter(Boolean).map(t => ({ text: t, image: '' }))).map(x => ({ text: x.text, image: x.image })); gal = editing ? (editing.images || (editing.image ? [editing.image] : [])).slice() : [];
   const revText = Object.entries(orders.filter(o => o.status !== 'ملغي').reduce((m, o) => { const k = o.sym || 'ج.م'; m[k] = (m[k] || 0) + Number(o.total); return m; }, {})).map(([k, v]) => money(v) + ' ' + k).join(' + ') || '0';
   const rev = orders.filter(o => o.status !== 'ملغي').reduce((s, o) => s + Number(o.total), 0);
   $('#app').innerHTML = f + `<h2 style="margin:6px 0 14px;font-weight:800">لوحة التحكم</h2><div class="stats"><div class="stat"><span>المنتجات</span><b>${products.length}</b></div><div class="stat"><span>الطلبات</span><b>${orders.length}</b></div>
@@ -617,6 +619,7 @@ async function adminView(f, tab) {
   <div class="panel"><h2>الطلبات (${orders.length})</h2>${orders.map(o => `<div class="ord tap" onclick="ordOpen(${o.id})"><div class="h"><b>#${o.id} • ${esc(o.name || o.username)}</b><span class="st ${stc(o.status)}">${esc(o.status)}${o.cancelledBy === 'customer' ? ' (من العميل)' : ''}</span></div><div class="small"><span id="ot${o.id}">${money(o.total)}</span> ج.م${o.discountPct ? ' (خصم ' + o.discountPct + '%)' : ''} • ${esc(o.phone)}${o.phone2 ? ' / ' + esc(o.phone2) : ''} • ${esc(o.address)}</div><div>${o.items.map(i => esc(i.name) + ' × ' + i.qty).join('، ')}</div>
   <select onclick="event.stopPropagation()" onchange="setStatus(${o.id},this.value)">${['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select> <button class="btn red" id="do${o.id}" style="${o.status === 'ملغي' ? '' : 'display:none'}" onclick="event.stopPropagation();delOrder(${o.id})">مسح الطلب</button></div>`).join('') || '<div class="empty">مفيش طلبات.</div>'}</div></div></div>`;
   drawGal(); drawSl(); annList(); admVar();
+  const appEl = document.getElementById('app'); if (appEl) appEl.insertAdjacentHTML('beforeend', cmpPanel());
 }
 let osl = [];
 function drawSl() { const g = document.getElementById('osl'); if (!g) return; g.innerHTML = osl.length ? osl.map((x, i) => `<div class="osr"><div class="osn">شريحة ${i + 1}</div><textarea rows="2" placeholder="نص العرض" oninput="osl[${i}].text=this.value">${esc(x.text)}</textarea><div class="osi">${x.image ? `<div class="gt cv"><img src="${esc(x.image)}" alt=""></div>` : ''}<input type="file" id="osf${i}" accept="image/*" style="display:none" onchange="slImg(${i},this)"><button type="button" class="btn gray" onclick="$('#osf${i}').click()">${x.image ? 'تغيير الصورة' : '＋ صورة'}</button>${x.image ? `<button type="button" class="btn gray" onclick="osl[${i}].image='';drawSl()">شيل الصورة</button>` : ''}<button type="button" class="btn red" onclick="osl.splice(${i},1);drawSl()">حذف الشريحة</button></div></div>`).join('') : '<p class="small">مفيش شرائح عروض. اضغط إضافة شريحة.</p>'; }
@@ -938,6 +941,7 @@ const ADM_SECS = [
   { id: 'cust', t: 'العملاء', i: 'user', m: ['العملاء المسجلين', 'المنتجات المفضّلة'] },
   { id: 'ship', t: 'الشحن والخصومات', i: 'truck', m: ['مصاريف الشحن', 'الشحن المجاني'] },
   { id: 'mkt', t: 'العروض والتواصل', i: 'spark', m: ['شرائح العروض', 'إعلانات للعملاء', 'شريط الأخبار', 'ردود الشات'] },
+  { id: 'cmp', t: 'الشكاوى والاقتراحات', i: 'spark', m: ['الشكاوى والاقتراحات', 'الشكاوى'] },
   { id: 'set', t: 'الأمان والإشعارات', i: 'gear', m: ['حماية الأدمن', 'إشعارات الطلبات'] }
 ];
 function admTiles() {
@@ -947,7 +951,7 @@ function admTiles() {
   panels.forEach(p => { p.dataset.sec = sec(p); });
   if (editing && admSec !== 'add') { admSec = 'add'; if (histOn) { try { history.pushState({ v: 'admin', sec: 'add' }, '', '/'); } catch {} } }
   const nNew = (window.ORD || []).filter(o => o.status === 'جديد').length;
-  const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admBack()">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
+  const tiles = `<div class="atiles" id="atiles">${ADM_SECS.map(s => `<button type="button" class="atile" onclick="admOpen('${s.id}')"><i>${ic(s.i, 28)}</i><b>${s.t}</b>${s.id === 'orders' && nNew ? `<em>${nNew} جديد</em>` : ''}${s.id === 'cmp' && (window.CMPU || 0) ? `<em>${window.CMPU} جديد</em>` : ''}</button>`).join('')}</div><div id="aback" style="display:none"><button type="button" class="btn gray" onclick="admBack()">← رجوع للوحة التحكم</button><h2 id="atitle" style="margin:12px 0"></h2></div>`;
   const st = app.querySelector('.stats'); if (st && !$('#atiles')) st.insertAdjacentHTML('beforebegin', tiles);
   admOpen(admSec, true);
 }
@@ -1013,3 +1017,92 @@ function admTogC(n) { const i = ADM.c.findIndex(x => x.n === n); if (i >= 0) ADM
 function admTogS(v, g) { const i = ADM.s.indexOf(v); if (i >= 0 && (!(PRE_J.includes(v) && PRE_H.includes(v)) || ADM.g[v] === g)) ADM.s.splice(i, 1); else { if (i < 0) ADM.s.push(v); ADM.g[v] = g; } admVar(); }
 function admAddC() { const n = ($('#vcn').value || '').trim().replace(/\s+/g, ' ').slice(0, 30); if (!n) return; if (!ADM.c.some(x => x.n === n)) { const h = $('#vch').value; ADM.c.push(CLR[n] || PRE_C.includes(n) ? { n } : { n, h }); } $('#vcn').value = ''; admVar(); }
 function admAddS() { const v = ($('#vsn').value || '').trim().replace(/\s+/g, ' ').slice(0, 12); if (!v) return; if (!ADM.s.includes(v)) ADM.s.push(v); $('#vsn').value = ''; admVar(); }
+// ===== الشكاوى والاقتراحات: زرار العميل + النموذج + قسم الأدمن =====
+let CMPST = { kind: 'شكوى', product: null, order: 0, phone: '' };
+function cmpBox(orders) {
+  const o = (orders || [])[0] || null;
+  return `<div class="cmpq"><button type="button" class="cmpl" onclick="openComplaint({order:${o ? o.id : 0},phone:'${esc(o ? (o.phone || '') : '')}'})">${ic('spark', 16)}<span>عندك مشكلة في طلب؟ ابعتلنا شكوى</span></button></div>`;
+}
+function cmpProdLine(p) {
+  return `<div class="cmpq cmpqp"><button type="button" class="cmpl" onclick="openComplaint({product:${p.id},kind:'اقتراح'})">${ic('spark', 15)}<span>السعر مش مناسب؟ قولنا</span></button></div>`;
+}
+function cmpPhone(v) { let x = String(v || '').replace(/[\s\-()]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); if (x.startsWith('+20')) x = '0' + x.slice(3); else if (x.startsWith('0020')) x = '0' + x.slice(4); else if (x.startsWith('20') && x.length === 12) x = '0' + x.slice(2); return x; }
+function openComplaint(opts) {
+  const o = opts || {};
+  CMPST = { kind: o.kind === 'اقتراح' ? 'اقتراح' : 'شكوى', product: o.product ? { id: o.product, name: (products.find(x => x.id === o.product) || {}).name || '' } : null, order: o.order || 0, phone: o.phone || '' };
+  try { if (typeof menuOpen !== 'undefined' && menuOpen && typeof closeMenu === 'function') closeMenu(); } catch {}
+  const old = document.getElementById('cmp'); if (old) old.remove();
+  const d = document.createElement('div'); d.id = 'cmp'; d.className = 'cmpov';
+  d.innerHTML = `<div class="cmpbg" onclick="cmpClose()"></div><div class="cmpw" role="dialog" aria-label="شكوى أو اقتراح">
+    <div class="cmph"><b>عندك مشكلة أو اقتراح؟</b><button type="button" class="cmpx" onclick="cmpClose()" aria-label="إغلاق">✕</button></div>
+    <div class="cmpk" id="cmpk"><button type="button" data-k="شكوى" onclick="cmpKind('شكوى')">شكوى</button><button type="button" data-k="اقتراح" onclick="cmpKind('اقتراح')">اقتراح</button></div>
+    <p class="small" id="cmpnote" style="margin:2px 0 10px">اكتبلنا المشكلة وهنرجعلك على نفس الرقم. مش لازم تسجل دخول.</p>
+    <div id="cmpat"></div>
+    <div id="cmpm"></div>
+    <label>الاسم</label><input id="cmpn" maxlength="60" value="${esc((me && me.username) || '')}" autocomplete="name"><div class="cerr" id="cmpe_n"></div>
+    <label>رقم الموبايل</label><input id="cmpp" dir="ltr" inputmode="tel" maxlength="16" value="${esc(CMPST.phone || (me && me.phone) || '')}" autocomplete="tel"><div class="cerr" id="cmpe_p"></div>
+    <div id="cmpof"><label>رقم الطلب (اختياري)</label><input id="cmpo" dir="ltr" inputmode="numeric" maxlength="10" value="${CMPST.order || ''}"><div class="cerr" id="cmpe_o"></div></div>
+    <label id="cmpbl">المشكلة</label><textarea id="cmpb" rows="4" maxlength="800" placeholder="اكتب المشكلة بالتفصيل..."></textarea><div class="cerr" id="cmpe_b"></div>
+    <button type="button" class="btn wide" id="cmps" onclick="cmpSend()">ابعت الشكوى</button>
+  </div>`;
+  document.body.appendChild(d); document.body.style.overflow = 'hidden';
+  cmpSync();
+  setTimeout(() => { const el = document.getElementById('cmpn'); if (el && !el.value) { try { el.focus(); } catch {} } }, 80);
+}
+function cmpSync() {
+  const k = CMPST.kind, sug = k === 'اقتراح';
+  document.querySelectorAll('#cmpk button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  const bl = document.getElementById('cmpbl'); if (bl) bl.textContent = sug ? 'الاقتراح' : 'المشكلة';
+  const nt = document.getElementById('cmpnote'); if (nt) nt.textContent = sug ? 'اكتبلنا اقتراحك وهنرجعلك على نفس الرقم. مش لازم تسجل دخول.' : 'اكتبلنا المشكلة وهنرجعلك على نفس الرقم. مش لازم تسجل دخول.';
+  const b = document.getElementById('cmpb'); if (b) b.placeholder = sug ? 'اكتب اقتراحك...' : 'اكتب المشكلة بالتفصيل...';
+  const s = document.getElementById('cmps'); if (s && !s.disabled) s.textContent = sug ? 'ابعت الاقتراح' : 'ابعت الشكوى';
+  const of = document.getElementById('cmpof'); if (of) of.style.display = sug ? 'none' : '';
+  const at = document.getElementById('cmpat');
+  if (at) at.innerHTML = CMPST.product ? `<div class="cmpat"><span>بخصوص: <b>${esc(CMPST.product.name)}</b></span><button type="button" onclick="cmpClearProd()" aria-label="شيل المنتج">✕</button></div>` : '';
+}
+function cmpKind(k) { CMPST.kind = k === 'اقتراح' ? 'اقتراح' : 'شكوى'; cmpSync(); }
+function cmpClearProd() { CMPST.product = null; cmpSync(); }
+function cmpClose() { const d = document.getElementById('cmp'); if (d) d.remove(); document.body.style.overflow = ''; }
+function cmpErr(k, m) { const e = document.getElementById('cmpe_' + k); if (e) e.textContent = m || ''; }
+async function cmpSend() {
+  const sug = CMPST.kind === 'اقتراح';
+  const n = (document.getElementById('cmpn').value || '').trim();
+  const p = (document.getElementById('cmpp').value || '').trim();
+  const oEl = document.getElementById('cmpo'); const o = sug || !oEl ? '' : (oEl.value || '').trim();
+  const b = (document.getElementById('cmpb').value || '').trim();
+  ['n', 'p', 'o', 'b'].forEach(k => cmpErr(k, ''));
+  let bad = false;
+  if (n.length < 3) { cmpErr('n', 'اكتب اسمك'); bad = true; }
+  if (!/^01[0125]\d{8}$/.test(cmpPhone(p))) { cmpErr('p', 'اكتب رقم موبايل مصري صحيح زي 01012345678'); bad = true; }
+  if (o && !/^\d+$/.test(o)) { cmpErr('o', 'رقم الطلب أرقام بس'); bad = true; }
+  if (b.length < 10) { cmpErr('b', sug ? 'اكتب الاقتراح في سطرين على الأقل' : 'اكتب المشكلة في سطرين على الأقل'); bad = true; }
+  if (bad) { const f = document.querySelector('.cerr:not(:empty)'); if (f) f.scrollIntoView({ block: 'center' }); return; }
+  const btn = document.getElementById('cmps'); btn.disabled = true; btn.textContent = 'بيتبعت...';
+  try {
+    await api('/api/complaints', 'POST', { name: n, phone: p, order: o, message: b, kind: CMPST.kind, product: CMPST.product ? CMPST.product.id : 0 });
+    const box = document.getElementById('cmpm');
+    if (box) box.innerHTML = msg(sug ? 'وصلنا اقتراحك ✓ شكرًا ليك' : 'وصلتنا شكوتك ✓ هنرجعلك على ' + cmpPhone(p), 'ok');
+    ['cmpn', 'cmpp', 'cmpo', 'cmpb'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    btn.style.display = 'none';
+  } catch (e) {
+    const box = document.getElementById('cmpm'); if (box) box.innerHTML = msg(e.message);
+    btn.disabled = false; btn.textContent = sug ? 'ابعت الاقتراح' : 'ابعت الشكوى';
+  }
+}
+function cmpPanel() {
+  const l = window.CMP || [];
+  return `<div class="panel"><h2>الشكاوى والاقتراحات (${l.length})</h2>` + (l.length ? l.map(c => {
+    const known = (window.ORD || []).some(o => o.id === c.order);
+    const ord = c.order ? (known ? `<a href="#" onclick="ordOpen(${c.order});return false">#${c.order}</a>` : `#${c.order}`) : '';
+    const prod = c.product ? `<div class="small">بخصوص: <a href="/p/${c.product}" onclick="go('prod',${c.product});return false">${esc(c.productName || ('#' + c.product))}</a></div>` : '';
+    const sug = c.kind === 'اقتراح';
+    return `<div class="cprow${c.done ? ' done' : ''}"><div class="h"><b>${esc(c.name)}</b><em class="cpk ${sug ? 'sug' : 'cmp'}">${sug ? 'اقتراح' : 'شكوى'}</em>${c.done ? '' : '<em class="cpnew">جديد</em>'}<span class="small">${new Date(c.date).toLocaleString('ar-EG')}</span></div>
+    <div class="small" dir="ltr" style="margin:2px 0 6px">${esc(c.phone)}${ord ? ' • ' + ord : ''}</div>
+    ${prod}
+    <div class="cpm">${esc(c.message)}</div>
+    <button type="button" class="btn gray" onclick="cmpDone(${c.id},${c.done ? 0 : 1})">${c.done ? 'رجّعها غير مقروءة' : 'تم التعامل ✓'}</button></div>`;
+  }).join('') : '<div class="empty">مفيش شكاوى أو اقتراحات لحد دلوقتي.</div>') + '</div>';
+}
+async function cmpDone(id, v) {
+  try { await api('/api/complaints/' + id, 'PUT', { done: !!v }); admSec = 'cmp'; go('admin'); } catch (e) { alert(e.message); }
+}

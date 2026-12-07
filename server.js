@@ -694,6 +694,36 @@ async function api(req, res, url) {
     pushList((pushState().subs || []).slice(), { title: 'طلب جديد #' + order.id, body: order.name + ' • ' + order.total + ' ' + (order.sym || 'ج.م'), url: '/' }).catch(() => {}); return send(res, 201, { order });
   }
   if (m === 'GET' && p === '/api/orders') { need(u); return send(res, 200, { orders: (u.role === 'admin' ? db.orders : db.orders.filter(o => o.userId === u.id)).slice().reverse() }); }
+  if (m === 'POST' && p === '/api/complaints') {
+    const b = await body(req), now = Date.now();
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    const iph = (cmpIp.get(ip) || []).filter(t => now - t < 3600000); if (iph.length >= 10) throw new Err(429, 'بعتت شكاوى كتير دلوقتي، جرّب تاني بعد شوية'); iph.push(now); cmpIp.set(ip, iph);
+    const name = String(b.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (name.length < 3) throw new Err(400, 'اكتب اسمك');
+    const phone = normPhone(b.phone); if (!/^01[0125]\d{8}$/.test(phone)) throw new Err(400, 'اكتب رقم موبايل مصري صحيح زي 01012345678');
+    const message = String(b.message || '').trim().slice(0, 800); if (message.length < 10) throw new Err(400, 'اكتب المشكلة في سطرين على الأقل');
+    const order = parseInt(b.order, 10) > 0 ? parseInt(b.order, 10) : 0;
+    const last = (db.complaints || []).filter(x => x.phone === phone).sort((a, c) => c.date - a.date)[0];
+    if (last && now - last.date < 180000) throw new Err(429, 'وصلتنا شكوى من الرقم ده دلوقتي، استنى ٣ دقايق وجرب تاني');
+    if (!db.complaints) db.complaints = [];
+    const kind = String(b.kind || '').trim() === 'اقتراح' ? 'اقتراح' : 'شكوى';
+    const pid = parseInt(b.product, 10) > 0 ? parseInt(b.product, 10) : 0;
+    const prod = pid ? db.products.find(x => x.id === pid) : null;
+    const cmp = { id: db.nextId++, name, phone, order: kind === 'شكوى' ? order : 0, kind, product: prod ? prod.id : 0, productName: prod ? prod.name : '', message, date: now, done: false };
+    db.complaints.push(cmp); save(db);
+    return send(res, 200, { ok: true, id: cmp.id });
+  }
+  if (m === 'GET' && p === '/api/complaints') {
+    need(u, 'admin'); res.setHeader('Cache-Control', 'no-store');
+    const list = (db.complaints || []).slice().sort((a, b) => b.date - a.date);
+    return send(res, 200, { complaints: list, unread: list.filter(x => !x.done).length });
+  }
+  let cpx = /^\/api\/complaints\/(\d+)$/.exec(p);
+  if (cpx && m === 'PUT') {
+    need(u, 'admin'); const c = (db.complaints || []).find(x => x.id == cpx[1]); if (!c) throw new Err(404, 'الشكوى مش موجودة');
+    const b = await body(req); if ('done' in b) c.done = !!b.done; save(db);
+    return send(res, 200, { ok: true, complaint: c });
+  }
   mt = /^\/api\/orders\/(\d+)\/status$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const o = db.orders.find(x => x.id == mt[1]); if (!o) throw new Err(404, 'الطلب مش موجود');
@@ -838,6 +868,7 @@ function sidCookie(user) {
 }
 function login(res, user) { send(res, 200, { user: pub(user) }, { 'Set-Cookie': sidCookie(user) }); }
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8' };
+const cmpIp = new Map();
 function start() { http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
@@ -882,5 +913,5 @@ function start() { http.createServer(async (req, res) => {
     await pool.query('CREATE TABLE IF NOT EXISTS store(id int primary key, data jsonb not null)');
     const r = await pool.query('SELECT data FROM store WHERE id=1'); stored = r.rows[0] && r.rows[0].data;
   }
-  db = load(stored); db.sessions = db.sessions || {}; if (!db.sessResetV40) { db.sessions = {}; db.sessionAt = {}; db.sessResetV40 = true; console.log('one-time: all sessions reset'); saveSoon(); } syncAdminPass(); db.users.forEach(x => { if (x.role === 'customer') x.status = 'active'; }); db.products.forEach(x => { const id = catResolve(x.cat) || catResolve(x.category); if (id) { x.cat = id; x.category = CATN[id].name; } else { x.cat = ''; if (x.category === undefined) x.category = ''; } }); sweepSessions(); save(db); setInterval(sweepSessions, 3600000).unref(); start();
+  db = load(stored); db.complaints = db.complaints || []; db.sessions = db.sessions || {}; if (!db.sessResetV40) { db.sessions = {}; db.sessionAt = {}; db.sessResetV40 = true; console.log('one-time: all sessions reset'); saveSoon(); } syncAdminPass(); db.users.forEach(x => { if (x.role === 'customer') x.status = 'active'; }); db.products.forEach(x => { const id = catResolve(x.cat) || catResolve(x.category); if (id) { x.cat = id; x.category = CATN[id].name; } else { x.cat = ''; if (x.category === undefined) x.category = ''; } }); sweepSessions(); save(db); setInterval(sweepSessions, 3600000).unref(); start();
 })();
