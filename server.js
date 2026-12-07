@@ -56,7 +56,7 @@ function syncAdminPass() {
 }
 let soonT = null, quietT = null;
 // حفظ هادي لعدّاد المشاهدات: مايغيّرش REV عشان مايظهرش تنبيه التحديث لحد
-function saveQuiet() { if (quietT) return; quietT = setTimeout(() => { quietT = null; const r = REV; save(db); REV = r; }, 5000); }
+function saveQuiet() { if (quietT) return; quietT = setTimeout(() => { quietT = null; const r = REV; save(db); REV = r; }, 900000); }
 const BOT_RE = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|preview|headless|lighthouse|python-requests|curl|wget/i, viewRate = new Map();
 function saveSoon() { if (soonT) return; soonT = setTimeout(() => { soonT = null; save(db); }, 1500); }
 function flushNow() { try { if (soonT) { clearTimeout(soonT); soonT = null; } if (db) save(db); } catch (e) { console.error(e.message); } return chain; }
