@@ -668,6 +668,7 @@ async function api(req, res, url) {
     for (const it of b.items) {
       const pr = db.products.find(x => x.id === it.id), q = parseInt(it.qty, 10);
       if (!pr || !(q > 0)) throw new Err(400, 'منتج غير صالح في السلة');
+      if (pr.hidden) throw new Err(400, `المنتج "${pr.name}" مش متاح حاليًا، شيله من السلة وكمّل`);
       if (pr.stock < tq[pr.id]) throw new Err(400, `الكمية المتاحة من "${pr.name}" هي ${pr.stock} فقط`);
       const pc = (pr.colors || []).length, ps = (pr.sizes || []).length, color = String(it.c || ''), size = String(it.s || '');
       if (pc && !pr.colors.some(x => x.n === color)) throw new Err(400, `اختار اللون للمنتج "${pr.name}"`);
