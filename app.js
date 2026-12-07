@@ -658,7 +658,7 @@ async function cxDo(id) {
   catch (e) { const x = $('#cxe'); if (x) x.innerHTML = msg(e.message); if (b) b.disabled = false; setTimeout(() => { cxClose(); flash = msg(e.message); go('orders', undefined, true); }, 2500); }
 }
 async function setStatus(id, s) { try { await api(`/api/orders/${id}/status`, 'PUT', { status: s }); const b = $('#do' + id); if (b) b.style.display = s === 'ملغي' ? '' : 'none'; } catch (e) { alert(e.message); } }
-function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, (mx || 1000) / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', mx && mx <= 900 ? .76 : .82)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
+function readFile(f, mx) { return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const cap = mx || 1000, big = Math.max(im.width, im.height); if (f.type === 'image/jpeg' && f.size <= 600000 && big <= cap) return ok(r.result); const k = Math.min(1, cap / big), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', cap <= 900 ? .76 : .9)); }; im.onerror = () => no(new Error('صورة غير صالحة')); im.src = r.result; }; r.onerror = no; r.readAsDataURL(f); }); }
 function openCat(top) {
   const old = document.getElementById('catsheet'); if (old) old.remove();
   const c = top ? CATS.find(x => x.id === top) : null;
@@ -691,7 +691,7 @@ function drawGal() { const g = document.getElementById('gal'); if (!g) return; g
 function galDel(i) { gal.splice(i, 1); drawGal(); }
 function galCover(i) { gal.unshift(gal.splice(i, 1)[0]); drawGal(); }
 function addUrl() { const v = $('#img').value.trim(); if (!v) return; if (!/^https?:\/\//.test(v)) return alert('الرابط لازم يبدأ بـ https://'); if (gal.length >= 50) return alert('أقصى عدد 50 صورة'); gal.push(v); $('#img').value = ''; drawGal(); }
-async function addFiles(inp) { const fs = [...inp.files]; inp.value = ''; for (const f of fs) { if (gal.length >= 50) { alert('أقصى عدد 50 صورة'); break; } try { gal.push(await readFile(f, 900)); } catch (e) { alert('صورة غير صالحة'); } } drawGal(); }
+async function addFiles(inp) { const fs = [...inp.files]; inp.value = ''; for (const f of fs) { if (gal.length >= 50) { alert('أقصى عدد 50 صورة'); break; } try { gal.push(await readFile(f, 1200)); } catch (e) { alert('صورة غير صالحة'); } } drawGal(); }
 async function saveProd() {
   try {
     const pend = $('#img').value.trim(); if (pend) addUrl();
@@ -860,7 +860,7 @@ async function annList() { const b = $('#annl'); if (!b) return; let r; try { r 
 async function annAdd() { try { await api('/api/announcements', 'POST', { title: $('#at').value, text: $('#ax').value, image: annImg }); annImg = ''; $('#at').value = ''; $('#ax').value = ''; $('#anf').value = ''; $('#anm').innerHTML = msg('اتضاف الإعلان ✓ وبيظهر للعملاء المسجلين بس', 'ok'); annList(); } catch (e) { $('#anm').innerHTML = msg(e.message); } }
 async function annToggle(id, on) { try { await api('/api/announcements/' + id, 'PUT', { on }); annList(); } catch (e) { alert(e.message); } }
 async function annDel(id) { if (!confirm('تحذف الإعلان؟')) return; try { await api('/api/announcements/' + id, 'DELETE'); annList(); } catch (e) { alert(e.message); } }
-async function annFile(inp) { const f = inp.files[0]; if (!f) return; try { annImg = await readFile(f, 900); $('#anm').innerHTML = msg('الصورة جاهزة، دوس إضافة', 'ok'); } catch { alert('صورة غير صالحة'); } }
+async function annFile(inp) { const f = inp.files[0]; if (!f) return; try { annImg = await readFile(f, 1200); $('#anm').innerHTML = msg('الصورة جاهزة، دوس إضافة', 'ok'); } catch { alert('صورة غير صالحة'); } }
 
 /* top news-ticker strip: welcome + adhkar and salawat */
 window.tkBuild = function (extra, keep) {
