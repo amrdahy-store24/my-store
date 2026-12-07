@@ -1024,7 +1024,7 @@ function cmpBox(orders) {
   return `<div class="cmpq"><button type="button" class="cmpl" onclick="openComplaint({order:${o ? o.id : 0},phone:'${esc(o ? (o.phone || '') : '')}'})">${ic('spark', 16)}<span>عندك مشكلة في طلب؟ ابعتلنا شكوى</span></button></div>`;
 }
 function cmpProdLine(p) {
-  return `<div class="cmpq cmpqp"><button type="button" class="cmpl" onclick="openComplaint({product:${p.id},kind:'اقتراح'})">${ic('spark', 15)}<span>السعر مش مناسب؟ قولنا</span></button></div>`;
+  return `<div class="cmpq cmpqp"><button type="button" class="cmpl" onclick="openComplaint({product:${p.id},kind:'اقتراح'})">${ic('spark', 15)}<span>لو عندك اقتراح أو شكوى قولنا</span></button></div>`;
 }
 function cmpPhone(v) { let x = String(v || '').replace(/[\s\-()]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)); if (x.startsWith('+20')) x = '0' + x.slice(3); else if (x.startsWith('0020')) x = '0' + x.slice(4); else if (x.startsWith('20') && x.length === 12) x = '0' + x.slice(2); return x; }
 function openComplaint(opts) {
