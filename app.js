@@ -346,7 +346,8 @@ async function pushTest() { try { const r = await api('/api/push/test', 'POST');
 async function pushOff() { try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/unsubscribe', 'POST', { endpoint: sub.endpoint }); await sub.unsubscribe(); } go('admin'); } catch (e) { alert(e.message); } }
 async function tkSave() { try { const r = await api('/api/ticker', 'PUT', { items: $('#tkx').value.split('\n'), keepDefault: $('#tkd').checked }); tkBuild(r.items, r.keepDefault); $('#tkm').innerHTML = msg('اتحفظ ✓', 'ok'); } catch (e) { $('#tkm').innerHTML = msg(e.message); } }
 const SRC_N = { t: 'Taager', s: 'Safka' }, srcOf = p => p && p.src === 's' ? 's' : 't', srcChip = (p, cls = '') => `<span class="srcmk src-${srcOf(p)}${cls ? ' ' + cls : ''}" title="${SRC_N[srcOf(p)]}" aria-label="${SRC_N[srcOf(p)]}">${srcOf(p)}</span>`;
-function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" ${p.image ? 'data-bg="' + esc(p.thumb || p.image) + '"' : 'style="' + ph(p.id) + '"'}${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
+function gridImg(p) { const u = p.thumb || p.image || ''; if (!u || /^data:/.test(u)) return u; return u + (u.includes('?') ? '&' : '?') + 'w=360'; }
+function cardHtml(p) { return `<div class="card" data-id="${p.id}" onclick="cardTap(event,this,${p.id})" data-c="${esc(p.cat || '')}" data-p="${cPrice(p) == null ? 0 : cPrice(p)}" data-o="${cHasOff(p) ? cPct(p) : 0}" data-s="${esc((p.name + ' ' + p.description).toLowerCase())}"><div class="img ${p.image ? '' : 'ph'}" ${p.image ? 'data-bg="' + esc(gridImg(p)) + '"' : 'style="' + ph(p.id) + '"'}${(p.images || []).length > 1 ? ' data-n="' + p.images.length + '"' : ''}>${cardSlides(p)}${imgIn(p)}${heartBtn(p.id)}${cHasOff(p) ? `<span class="tag off">-${cPct(p)}%</span>` : ''}${p.stock < 1 ? '<span class="tag out">نفذت الكمية</span>' : p.stock <= 3 ? `<span class="tag low">باقي ${p.stock} فقط</span>` : ''}</div>
   <div class="b"><div class="nm">${esc(p.name)}</div>${rateTag(p)}<div class="small">${esc(p.description)}</div><div class="price${cHasOff(p) ? ' hasoff' : ''}">${priceHtml(p)}</div>${dealTag(p)}
   <button class="btn" ${p.stock < 1 ? 'disabled' : ''} onclick="event.stopPropagation();addCart(${p.id})">${p.stock < 1 ? 'غير متاح' : ic('cart', 16) + ' أضف للسلة'}</button></div></div>`; }
 function shop(f) {
@@ -1107,4 +1108,4 @@ function cmpPanel() {
 }
 async function cmpDone(id, v) {
   try { await api('/api/complaints/' + id, 'PUT', { done: !!v }); admSec = 'cmp'; go('admin'); } catch (e) { alert(e.message); }
-}
+  }
