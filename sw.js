@@ -1,5 +1,5 @@
 // Tekmoo service worker — شبكة أولاً، والكاش بس لما النت يقطع
-const C = 'tekmoo-v3';
+const C = 'tekmoo-v4';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/i18n.js', '/categories.js', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(C).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting()));
@@ -23,7 +23,7 @@ self.addEventListener('fetch', e => {
 
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
-    let t = 'تِكمو', b = 'وصلك طلب جديد، افتح الأدمن وشوفه', url = '/', tag = 'new-order';
+    let t = 'تِكمو', b = 'في تحديث جديد في المتجر', url = '/', tag = 'update';
     try { const sub = await self.registration.pushManager.getSubscription(), r = await fetch('/api/push/latest' + (sub ? '?e=' + encodeURIComponent(sub.endpoint) : ''), { cache: 'no-store' }), j = await r.json(); t = j.title || t; b = j.body || b; url = /^\/(p\/\d+)?$/.test(j.url || '') ? j.url : '/'; if (url !== '/' || /منتج|منتجات/.test(t + b)) tag = 'new-product'; } catch {}
     await self.registration.showNotification(t, { body: b, icon: '/icon-192.png', badge: '/icon-192.png', tag, renotify: true, dir: 'rtl', lang: 'ar', vibrate: [200, 100, 200], data: { url } });
   })());

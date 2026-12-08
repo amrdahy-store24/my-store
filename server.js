@@ -84,6 +84,7 @@ function save(db) {
   fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db, null, 1)); fs.renameSync(DB_FILE + '.tmp', DB_FILE);
 }
 let db;
+function ordTrace(r) { const t = (db.ordTrace = db.ordTrace || []); t.push(r); if (t.length > 5000) t.splice(0, t.length - 5000); }
 // one-shot admin password sync: re-hash the admin password from the ADMIN_PASS env var, only when that value changes
 function syncAdminPass() {
   if (!process.env.ADMIN_PASS) return;
@@ -191,7 +192,9 @@ async function pushAll(key = 'subs') {
 const epKey = ep => crypto.createHash('sha256').update(String(ep)).digest('hex').slice(0, 16);
 function pushMsgSet(subs, msg) { const st = pushState(); st.msg = st.msg || {}; const at = Date.now(); for (const s of subs) st.msg[epKey(s.endpoint)] = { title: String(msg.title || '').slice(0, 90), body: String(msg.body || '').slice(0, 160), url: String(msg.url || '/'), at }; const ks = Object.keys(st.msg); if (ks.length > 6000) for (const k of ks) if (at - (st.msg[k].at || 0) > 7 * 86400000) delete st.msg[k]; saveQuiet(); }
 async function pushList(subs, msg) {
-  subs = (subs || []).filter(x => x && x.endpoint); if (!subs.length) return 0; pushMsgSet(subs, msg);
+  subs = (subs || []).filter(x => x && x.endpoint); if (!subs.length) return 0;
+  try { const lg = (db.notifLog = db.notifLog || []); lg.push({ at: new Date().toISOString(), title: String(msg.title || '').slice(0, 120), body: String(msg.body || '').slice(0, 200), url: String(msg.url || '/'), n: subs.length }); if (lg.length > 2000) lg.splice(0, lg.length - 2000); } catch {}
+  pushMsgSet(subs, msg);
   const st = pushState(); let ok = 0, dead = [];
   await Promise.all(subs.map(async sb => { try {
     const r = await fetch(sb.endpoint, { method: 'POST', headers: { Authorization: 'vapid t=' + vapidJwt(new URL(sb.endpoint).origin) + ', k=' + vapid().pub, TTL: '86400', Urgency: 'high' }, signal: AbortSignal.timeout(10000) });
@@ -795,7 +798,7 @@ async function api(req, res, url) {
     const fsc = freeShipCfg(country), freeShip = fsc.on && sub0 - (cpn ? cpn.discount : 0) >= fsc.min; if (freeShip) sh = { ...sh, fee: 0 };
     for (const it of items) db.products.find(x => x.id === it.id).stock -= it.qty;
     const order = { id: db.nextId++, userId: u.id, username: u.username, items, country, currency: COUNTRIES[country].cur, sym: COUNTRIES[country].sym, area: sh.area, shipping: sh.fee, ...(freeShip ? { freeShip: true } : {}), ...(cpn ? { coupon: cpn } : {}), total: Math.round((sub0 - (cpn ? cpn.discount : 0) + sh.fee) * 100) / 100, name, address: sh.area + '، ' + address, phone, phone2, status: 'جديد', date: new Date().toISOString(), hist: [{ s: 'جديد', at: new Date().toISOString() }] };
-    db.orders.push(order); save(db);
+    db.orders.push(order); ordTrace({ act: 'created', id: order.id, at: order.date, total: order.total, sym: order.sym, country, name, user: u.username, items: items.length }); save(db);
     pushList((pushState().subs || []).slice(), { title: 'طلب جديد #' + order.id, body: order.name + ' • ' + order.total + ' ' + (order.sym || 'ج.م'), url: '/' }).catch(() => {}); return send(res, 201, { order });
   }
   if (m === 'GET' && p === '/api/orders') { need(u); return send(res, 200, { orders: (u.role === 'admin' ? db.orders : db.orders.filter(o => o.userId === u.id)).slice().reverse() }); }
@@ -834,7 +837,7 @@ async function api(req, res, url) {
     need(u, 'admin'); const o = db.orders.find(x => x.id == mt[1]); if (!o) throw new Err(404, 'الطلب مش موجود');
     const s = (await body(req)).status; if (!['جديد', 'تم الشحن', 'تم التسليم', 'ملغي'].includes(s)) throw new Err(400, 'حالة غير صحيحة');
     const was = o.status;
-    if (o.status !== s) { (o.hist = o.hist || []).push({ s, at: new Date().toISOString() }); if (s === 'ملغي' && o.coupon) { const cp = (db.coupons || []).find(x => x.code === o.coupon.code); if (cp && cp.used > 0) cp.used--; } } o.status = s; save(db);
+    if (o.status !== s) { (o.hist = o.hist || []).push({ s, at: new Date().toISOString() }); if (s === 'ملغي' && o.coupon) { const cp = (db.coupons || []).find(x => x.code === o.coupon.code); if (cp && cp.used > 0) cp.used--; } if (s === 'ملغي') ordTrace({ act: 'cancelled', id: o.id, at: o.date, total: o.total, sym: o.sym, country: o.country, name: o.name, by: u.username }); } o.status = s; save(db);
     if (was !== s) { const mm = s === 'تم الشحن' ? { title: 'طلبك اتشحن', body: 'طلبك #' + o.id + ' اتشحن وهيوصل قريب' } : s === 'تم التسليم' ? { title: 'طلبك وصل', body: 'طلبك #' + o.id + ' اتسلم، شكراً ليك' } : s === 'ملغي' ? { title: 'طلبك اتلغى', body: 'طلبك #' + o.id + ' اتلغى' } : null; if (mm) { mm.url = '/'; pushList((pushState().csubs || []).filter(x => x.u && o.username && x.u === o.username), mm).catch(() => {}); } }
     return send(res, 200, { order: o });
   }
@@ -854,18 +857,19 @@ async function api(req, res, url) {
     if (o.status !== 'جديد') throw new Err(409, 'الطلب حالته اتغيّرت ومينفعش يتلغي من هنا دلوقتي، كلّمنا على واتساب');
     for (const it of o.items) { const pr = db.products.find(x => x.id === it.id); if (pr) pr.stock += it.qty; }
     if (o.coupon) { const cp = (db.coupons || []).find(x => x.code === o.coupon.code); if (cp && cp.used > 0) cp.used--; }
-    (o.hist = o.hist || []).push({ s: 'ملغي', at: new Date().toISOString() }); o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); save(db); return send(res, 200, { order: o });
+    (o.hist = o.hist || []).push({ s: 'ملغي', at: new Date().toISOString() }); o.status = 'ملغي'; o.cancelledBy = 'customer'; o.cancelledAt = new Date().toISOString(); ordTrace({ act: 'cancelled', id: o.id, at: o.date, total: o.total, sym: o.sym, country: o.country, name: o.name, by: 'customer:' + u.username }); save(db); return send(res, 200, { order: o });
   }
   mt = /^\/api\/orders\/(\d+)$/.exec(p);
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const i = db.orders.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'الطلب مش موجود');
     if (db.orders[i].status !== 'ملغي') throw new Err(400, 'ينفع تمسح الطلبات الملغية بس');
-    db.orders.splice(i, 1); save(db); return send(res, 200, { ok: true });
+    const od = db.orders[i]; db.orders.splice(i, 1); ordTrace({ act: 'deleted', id: od.id, at: od.date, total: od.total, sym: od.sym, country: od.country, name: od.name, by: u.username, status: od.status }); save(db); return send(res, 200, { ok: true });
   }
   if (m === 'GET' && p === '/api/orders-summary') {
     need(u, 'admin'); const os = db.orders, last = os.length ? os[os.length - 1] : null;
     return send(res, 200, { max: last ? last.id : 0, n: os.filter(o => o.status === 'جديد').length, last: last ? { id: last.id, name: last.name, total: last.total, sym: last.sym } : null });
   }
+  if (m === 'GET' && p === '/api/orders-log') { need(u, 'admin'); return send(res, 200, { log: (db.ordTrace || []).slice().reverse().slice(0, 200), total: (db.ordTrace || []).length }); }
   if (m === 'GET' && p === '/api/push/key-public') return send(res, 200, { key: vapid().pub });
   if (m === 'GET' && p === '/api/push/key') { need(u, 'admin'); return send(res, 200, { key: vapid().pub }); }
   if (m === 'GET' && p === '/api/push') { need(u, 'admin'); const e = new URL(req.url, 'http://x').searchParams.get('e') || '', subs = pushState().subs || []; return send(res, 200, { count: subs.length, mine: !!e && subs.some(x => x.endpoint === e) }); }
@@ -876,7 +880,7 @@ async function api(req, res, url) {
     save(db); return send(res, 200, { count: st.subs.length });
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') { need(u, 'admin'); const ep = String((await body(req)).endpoint || ''), st = pushState(); st.subs = (st.subs || []).filter(x => x.endpoint !== ep); save(db); return send(res, 200, { count: st.subs.length }); }
-  if (m === 'POST' && p === '/api/push/test') { need(u, 'admin'); return send(res, 200, { sent: await pushAll() }); }
+  if (m === 'POST' && p === '/api/push/test') { need(u, 'admin'); const st = pushState(); const sent = await pushList((st.subs || []).slice(), { title: 'إشعار تجريبي من تِكمو', body: 'ده إشعار تجريبي بس، مفيش طلب جديد.', url: '/' }); return send(res, 200, { sent, test: true }); }
   if (m === 'POST' && p === '/api/push/csub') {
     const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), k = 'ps:' + ip, a = (hitRate.get(k) || []).filter(t => now - t < 3600000); if (a.length >= 20) throw new Err(429, 'محاولات كتير'); a.push(now); hitRate.set(k, a);
     const ep = String((await body(req)).endpoint || '');
@@ -885,11 +889,12 @@ async function api(req, res, url) {
     saveQuiet(); return send(res, 200, { ok: true });
   }
   if (m === 'POST' && p === '/api/push/cunsub') { const ep = String((await body(req)).endpoint || ''), st = pushState(); st.csubs = (st.csubs || []).filter(x => x.endpoint !== ep); saveQuiet(); return send(res, 200, { ok: true }); }
+  if (m === 'GET' && p === '/api/push/last') { need(u, 'admin'); const lg = db.notifLog || []; return send(res, 200, { last: lg.length ? lg[lg.length - 1] : null, count: lg.length }); }
   if (m === 'GET' && p === '/api/push/latest') {
     res.setHeader('Cache-Control', 'no-store'); const e = new URL(req.url, 'http://x').searchParams.get('e') || '', st = pushState();
     if (e) { const mm = (st.msg || {})[epKey(e)]; if (mm) { delete st.msg[epKey(e)]; saveQuiet(); return send(res, 200, { title: mm.title, body: mm.body, url: mm.url || '/' }); } }
     if (e && (st.csubs || []).some(x => x.endpoint === e)) { const lp = st.lastProd; return send(res, 200, lp ? { title: 'منتج جديد في تِكمو', body: lp.name, url: '/p/' + lp.id } : { title: 'تِكمو', body: 'في منتجات جديدة، افتح المتجر وشوفها', url: '/' }); }
-    return send(res, 200, { title: 'تِكمو', body: 'وصلك طلب جديد، افتح الأدمن وشوفه', url: '/' });
+    return send(res, 200, { title: 'تِكمو', body: 'في تحديث جديد في المتجر، افتح وشوف', url: '/' });
   }
   if (m === 'GET' && p === '/api/ticker') { const t = db.ticker || {}; return send(res, 200, { items: Array.isArray(t.items) ? t.items : [], keepDefault: t.keepDefault !== false }); }
   if (m === 'PUT' && p === '/api/ticker') {
