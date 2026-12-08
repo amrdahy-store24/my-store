@@ -97,6 +97,10 @@ let soonT = null, quietT = null;
 // حفظ هادي لعدّاد المشاهدات: مايغيّرش REV عشان مايظهرش تنبيه التحديث لحد
 function saveQuiet() { if (quietT) return; quietT = setTimeout(() => { quietT = null; const r = REV; save(db); REV = r; }, 900000); }
 const BOT_RE = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|preview|headless|lighthouse|python-requests|curl|wget/i, viewRate = new Map();
+// متصفحات الفحص الداخلية بتاعتنا: بنسجّل بصمة الـ vid بتاعتها من لوحة الأدمن،
+// والعدّ بيتخطاها قبل ما تتسجل. أي زائر عادي مابيتأثرش لأنه مش هيبقى في اللستة دي.
+const skipHash = v => crypto.createHash('sha256').update('vskip2' + String(v || '')).digest('hex').slice(0, 16);
+const isInternalVid = v => Array.isArray(db.vskip) && db.vskip.includes(skipHash(v));
 function saveSoon() { if (soonT) return; soonT = setTimeout(() => { soonT = null; save(db); }, 1500); }
 function flushNow() { try { if (soonT) { clearTimeout(soonT); soonT = null; } if (db) save(db); } catch (e) { console.error(e.message); } return chain; }
 const SESS_MS = 7 * 86400000;
@@ -619,8 +623,9 @@ async function api(req, res, url) {
   }
   if (m === 'POST' && p === '/api/hit') {
     const b = await body(req), ua = String(req.headers['user-agent'] || ''); if (/bot|crawl|spider|slurp|preview|monitor|uptime/i.test(ua) || (u && u.role === 'admin')) return send(res, 200, { ok: true });
-    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), a = (hitRate.get(ip) || []).filter(t => now - t < 3600000); if (a.length >= 30) return send(res, 200, { ok: true }); a.push(now); hitRate.set(ip, a);
     const raw = String(b.vid || ''); if (!/^[a-f0-9]{16,32}$/.test(raw)) return send(res, 200, { ok: true });
+    if (isInternalVid(raw)) return send(res, 200, { ok: true });
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), a = (hitRate.get(ip) || []).filter(t => now - t < 3600000); if (a.length >= 30) return send(res, 200, { ok: true }); a.push(now); hitRate.set(ip, a);
     const id = crypto.createHash('sha256').update('v1' + raw).digest('hex').slice(0, 10), V = db.vis = db.vis || { all: {}, n: 0, days: {}, inst: {}, sa: {} }, day = cairoDay(now); let ch = false;
     if (!V.all[id]) { if (V.n < 50000) V.all[id] = day; V.n++; ch = true; }
     const d = V.days[day] = V.days[day] || {}; if (!d[id]) { d[id] = 1; ch = true; }
@@ -644,6 +649,7 @@ async function api(req, res, url) {
   if (m === 'POST' && p === '/api/view') {
     const b = await body(req), pid = Number(b.pid), vid = String(b.vid || ''), ua = String(req.headers['user-agent'] || '');
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(vid) || !db.products.some(x => x.id === pid) || BOT_RE.test(ua) || (u && u.role === 'admin')) return send(res, 200, { ok: true });
+    if (isInternalVid(vid)) return send(res, 200, { ok: true });
     const ip = String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now(), hs = (viewRate.get(ip) || []).filter(t => now - t < 3600000);
     if (hs.length >= 60) return send(res, 200, { ok: true }); hs.push(now); viewRate.set(ip, hs);
     if (!db.viewSalt) db.viewSalt = crypto.randomBytes(16).toString('hex');
@@ -654,6 +660,15 @@ async function api(req, res, url) {
   if (m === 'GET' && p === '/api/views') {
     if (!u || u.role !== 'admin') throw new Err(404, 'غير موجود');
     res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { views: Object.fromEntries(db.products.map(x => [x.id, ((db.views || {})[x.id] || []).length])) });
+  }
+  if (m === 'POST' && p === '/api/admin/internal-browser') {
+    need(u, 'admin'); const b = await body(req), v = String(b.vid || '');
+    if (!/^[a-f0-9]{32}$/.test(v)) throw new Err(400, 'vid غير صالح');
+    if (!db.viewSalt) db.viewSalt = crypto.randomBytes(16).toString('hex');
+    const h = skipHash(v); if (!Array.isArray(db.vskip)) db.vskip = [];
+    if (!db.vskip.includes(h)) db.vskip.push(h);
+    if (db.vskip.length > 60) db.vskip = db.vskip.slice(-60);
+    save(db); return send(res, 200, { ok: true, n: db.vskip.length });
   }
   if (m === 'GET' && p === '/api/rev') { res.setHeader('Cache-Control', 'no-store'); return send(res, 200, { rev: REV }); }
   if (m === 'GET' && p === '/api/me') return send(res, 200, { user: pub(u) });
