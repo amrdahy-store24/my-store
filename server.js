@@ -76,6 +76,38 @@ async function persistImages(prod) {
   prod.images = out; prod.image = out[0] || '';
   return prod;
 }
+
+// --- image variants: serve a resized, compressed copy for the size the page needs
+const IMG_VAR_CACHE_MAX = 220; const _varCache = new Map();
+function varKey(pid, idx, ent, w, webp) { return pid + ':' + idx + ':' + w + ':' + (webp ? 'w' : 'j') + ':' + crypto.createHash('md5').update(String(ent || '')).digest('hex').slice(0, 8); }
+async function resizeVariant(buf, w, req) {
+  const want = Math.max(64, Math.min(1600, Math.round(w || 0)));
+  const webp = /image\/webp/.test(String(req.headers['accept'] || ''));
+  let meta; try { meta = await sharpLib()(buf).metadata(); } catch (e) { return null; }
+  const long = Math.max(meta.width || 0, meta.height || 0);
+  if (!long || long <= want + 40) return null;
+  try {
+    const base = sharpLib()(buf).rotate().resize({ width: want, withoutEnlargement: true });
+    const out = webp ? await base.webp({ quality: 76 }).toBuffer() : await base.jpeg({ quality: 76, mozjpeg: true, progressive: true }).toBuffer();
+    if (out.length >= buf.length) return null;
+    return { buf: out, mime: webp ? 'image/webp' : 'image/jpeg' };
+  } catch (e) { return null; }
+}
+// build the grid thumbnail on the server when a product is saved
+async function makeThumb(prod) {
+  try {
+    const g = galleryOf(prod); if (!g.length) return;
+    const ent = g[0]; let buf = null;
+    const mm = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/is.exec(ent);
+    if (mm) buf = Buffer.from(mm[2], 'base64');
+    else if (pool) { const m2 = /^\/img\/(\d+)\/(\d+)/.exec(ent); if (m2) { const r0 = await pool.query('SELECT mime, data FROM img WHERE pid=$1 AND idx=$2', [m2[1], +m2[2]]); if (r0.rows[0]) buf = r0.rows[0].data; } }
+    if (!buf) return;
+    const out = await sharpLib()(buf).rotate().resize({ width: 420, withoutEnlargement: true }).jpeg({ quality: 72, mozjpeg: true, progressive: true }).toBuffer();
+    if (out.length > 150000) return;
+    prod.thumb = 'data:image/jpeg;base64,' + out.toString('base64'); prod.thumbFor = thumbKey(prod);
+  } catch (e) { console.error('thumb failed', e.message); }
+}
+
 let pool = null, chain = Promise.resolve();
 let REV = Date.now();
 function save(db) {
@@ -691,7 +723,16 @@ async function api(req, res, url) {
   if (it && m === 'GET') {
     const pr = db.products.find(x => x.id == it[1]), mm = pr && pr.thumb && pr.thumbFor === thumbKey(pr) && /^data:(image\/jpeg);base64,(.*)$/s.exec(pr.thumb);
     if (!mm) throw new Err(404, 'غير موجود');
-    res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64'));
+    const H = { 'Cache-Control': 'public, max-age=31536000, immutable' };
+    const buf = Buffer.from(mm[2], 'base64'), wq = +(new URL(req.url, 'http://x').searchParams.get('w') || 0);
+    if (wq) {
+      const ck = varKey(pr.id, 't', pr.thumb, wq, /image\/webp/.test(String(req.headers.accept || '')));
+      const hit = _varCache.get(ck);
+      if (hit) { _varCache.delete(ck); _varCache.set(ck, hit); res.writeHead(200, { 'Content-Type': hit.mime, ...H }); return res.end(hit.buf); }
+      const v = await resizeVariant(buf, wq, req);
+      if (v) { _varCache.set(ck, v); if (_varCache.size > IMG_VAR_CACHE_MAX) _varCache.delete(_varCache.keys().next().value); res.writeHead(200, { 'Content-Type': v.mime, ...H }); return res.end(v.buf); }
+    }
+    res.writeHead(200, { 'Content-Type': mm[1], ...H }); return res.end(buf);
   }
   let ith = /^\/api\/products\/(\d+)\/thumb$/.exec(p);
   if (ith && m === 'PUT') {
@@ -703,10 +744,34 @@ async function api(req, res, url) {
   if (im && m === 'GET') {
     const pr = db.products.find(x => x.id == im[1]); if (!pr) throw new Err(404, 'غير موجود');
     const ii = +(im[2] || 0), ent = galleryOf(pr)[ii] || '';
+    const wq = +(new URL(req.url, 'http://x').searchParams.get('w') || 0);
+    let src = null, mime = null;
     const mm = /^data:(image\/[a-z+.-]+);base64,(.*)$/s.exec(ent);
-    if (mm) { res.writeHead(200, { 'Content-Type': mm[1], 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(mm[2], 'base64')); }
-    if (pool && /^\/img\//.test(ent)) { const r0 = await pool.query('SELECT mime, data FROM img WHERE pid=$1 AND idx=$2', [pr.id, ii]); if (r0.rows[0]) { res.writeHead(200, { 'Content-Type': r0.rows[0].mime, 'Cache-Control': 'public, max-age=31536000, immutable' }); return res.end(r0.rows[0].data); } }
-    throw new Err(404, 'غير موجود');
+    if (mm) { mime = mm[1]; src = Buffer.from(mm[2], 'base64'); }
+    else if (pool && /^\/img\//.test(ent)) { const r0 = await pool.query('SELECT mime, data FROM img WHERE pid=$1 AND idx=$2', [pr.id, ii]); if (r0.rows[0]) { mime = r0.rows[0].mime; src = r0.rows[0].data; } }
+    if (!src) throw new Err(404, 'غير موجود');
+    const H = { 'Cache-Control': 'public, max-age=31536000, immutable' };
+    if (wq) {
+      const ck = varKey(pr.id, ii, ent, wq, /image\/webp/.test(String(req.headers['accept'] || '')));
+      const hit = _varCache.get(ck);
+      if (hit) { _varCache.delete(ck); _varCache.set(ck, hit); res.writeHead(200, { 'Content-Type': hit.mime, ...H }); return res.end(hit.buf); }
+      const v = await resizeVariant(src, wq, req);
+      if (v) { _varCache.set(ck, v); if (_varCache.size > IMG_VAR_CACHE_MAX) _varCache.delete(_varCache.keys().next().value); res.writeHead(200, { 'Content-Type': v.mime, ...H }); return res.end(v.buf); }
+    }
+    res.writeHead(200, { 'Content-Type': mime, ...H }); return res.end(src);
+  }
+  if (m === 'POST' && p === '/api/admin/make-thumbs') {
+    need(u, 'admin');
+    const b = await body(req), limit = Math.min(60, Math.max(1, parseInt(b.limit, 10) || 20));
+    let done = 0;
+    for (const pr of db.products) {
+      if (done >= limit) break;
+      if (pr.thumb && pr.thumbFor === thumbKey(pr)) continue;
+      await makeThumb(pr); if (pr.thumb) done++;
+    }
+    if (done) save(db);
+    const remaining = db.products.filter(pr => !(pr.thumb && pr.thumbFor === thumbKey(pr))).length;
+    return send(res, 200, { done, remaining });
   }
   if (m === 'POST' && p === '/api/admin/shrink-images') {
     need(u, 'admin');
@@ -757,12 +822,12 @@ async function api(req, res, url) {
     return send(res, 200, { done, photos, thumbs, remaining, mbBefore: +(before / 1048576).toFixed(2), mbAfter: +(after / 1048576).toFixed(2) });
   }
   if (m === 'POST' && p === '/api/products') {
-    need(u, 'admin'); const cpN = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpN.src) cpN.src = 't'; const prod = resolveImgs({ id: db.nextId++, ...cpN }, null); db.products.push(prod); await persistImages(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
+    need(u, 'admin'); const cpN = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpN.src) cpN.src = 't'; const prod = resolveImgs({ id: db.nextId++, ...cpN }, null); db.products.push(prod); await persistImages(prod); await makeThumb(prod); const pn = pushState(); pn.lastProd = { id: prod.id, name: String(prod.name || '').slice(0, 80), at: Date.now() }; save(db); pushList((pn.csubs || []).slice(), { title: 'منتج جديد في تِكمو', body: String(prod.name || '').slice(0, 80), url: '/p/' + prod.id }).catch(() => {}); return send(res, 201, { product: pubProd(prod) });
   }
   let mt = /^\/api\/products\/(\d+)$/.exec(p);
   if (mt && m === 'PUT') {
     need(u, 'admin'); const i = db.products.findIndex(x => x.id == mt[1]); if (i < 0) throw new Err(404, 'المنتج مش موجود');
-    const old = db.products[i], cpU = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpU.src) cpU.src = old.src || 't'; db.products[i] = resolveImgs({ id: old.id, ...cpU }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } await persistImages(db.products[i]); save(db); return send(res, 200, { product: pubProd(db.products[i]) });
+    const old = db.products[i], cpU = cleanProduct(await shrinkImagesIn(await body(req))); if (!cpU.src) cpU.src = old.src || 't'; db.products[i] = resolveImgs({ id: old.id, ...cpU }, old); if (old.thumb) { db.products[i].thumb = old.thumb; db.products[i].thumbFor = old.thumbFor; } await persistImages(db.products[i]); await makeThumb(db.products[i]); save(db); return send(res, 200, { product: pubProd(db.products[i]) });
   }
   if (mt && m === 'DELETE') {
     need(u, 'admin'); const n = db.products.length; db.products = db.products.filter(x => x.id != mt[1]);
